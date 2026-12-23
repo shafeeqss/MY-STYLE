@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="firebase_api_key" translatable="false">AIzaSyA2Pb4i2I71n3FTCl03V0bxWH51SftHSx8</string>
+    <string name="firebase_app_id" translatable="false">1:655732364426:web:f73f6469dc58883722c973</string>
+    <string name="firebase_project_id" translatable="false">my-style-aba2f</string>
+    <string name="firebase_storage_bucket" translatable="false">my-style-aba2f.firebasestorage.app</string>
+    <string name="firebase_messaging_sender_id" translatable="false">655732364426</string>
+    <string name="firebase_database_url" translatable="false">https://my-style-aba2f-default-rtdb.asia-southeast1.firebasedatabase.app</string>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "name": "Hisaab Kitaab",
+  "description": "My Style Footwear - Hisaab Kitaab daily sales, cash count, and expense ledger with luxury black and gold design, image export, history, and Firestore sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
