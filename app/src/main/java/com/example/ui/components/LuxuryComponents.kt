@@ -5,6 +5,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,6 +65,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
@@ -106,7 +110,10 @@ import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.TextWhite
 
 @Composable
-fun MyStyleRoundLogo(modifier: Modifier = Modifier) {
+fun MyStyleRoundLogo(
+    modifier: Modifier = Modifier,
+    onSecretLongPress: () -> Unit = {}
+) {
     Box(
         modifier = modifier
             .size(56.dp)
@@ -116,7 +123,20 @@ fun MyStyleRoundLogo(modifier: Modifier = Modifier) {
             .padding(4.dp)
             .clip(CircleShape)
             .background(BrandRed)
-            .border(1.5.dp, Color.White, CircleShape),
+            .border(1.5.dp, Color.White, CircleShape)
+            .pointerInput(onSecretLongPress) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    val releasedEarly = withTimeoutOrNull(3000L) {
+                        waitForUpOrCancellation()
+                        true
+                    }
+                    if (releasedEarly == null) {
+                        onSecretLongPress()
+                        waitForUpOrCancellation()
+                    }
+                }
+            },
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -151,7 +171,8 @@ fun LuxuryTopHeader(
     onJumpToday: () -> Unit,
     onPickDate: () -> Unit,
     onResetToday: () -> Unit,
-    onOpenHistory: () -> Unit
+    onOpenHistory: () -> Unit,
+    onSecretLogoLongPress: () -> Unit = {}
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -162,7 +183,7 @@ fun LuxuryTopHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        MyStyleRoundLogo()
+        MyStyleRoundLogo(onSecretLongPress = onSecretLogoLongPress)
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,

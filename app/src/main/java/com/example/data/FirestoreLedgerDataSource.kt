@@ -54,6 +54,9 @@ class FirestoreLedgerDataSource(context: Context) {
     private val salesmenRef
         get() = firestore.collection(SALESMEN_COLLECTION)
 
+    private val billsRef
+        get() = firestore.collection(MY_STYLE_BILLS_COLLECTION)
+
     // Combined daily reports for History & Base64 PNG backup
     fun observeAllReports(): Flow<List<DailyReportEntity>> = callbackFlow {
         val registration = reportsRef
@@ -186,6 +189,66 @@ class FirestoreLedgerDataSource(context: Context) {
         Unit
     }
 
+    // Secret Bill Cash Memo persistence in collection `myStyleBills`
+    fun observeMyStyleBills(): Flow<List<MyStyleBill>> = callbackFlow {
+        val registration = billsRef
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Log.w(TAG, "Firestore myStyleBills listener error: ${error.message}")
+                    return@addSnapshotListener
+                }
+                if (snapshot != null) {
+                    val bills = snapshot.documents.mapNotNull { doc ->
+                        doc.data?.let { data -> mapToBill(doc.id, data) }
+                    }
+                    trySend(bills)
+                }
+            }
+        awaitClose { registration.remove() }
+    }
+
+    suspend fun saveMyStyleBill(bill: MyStyleBill): Result<Unit> = runCatching {
+        val itemMaps = bill.items.map { item ->
+            mapOf(
+                "id" to item.id,
+                "particulars" to item.particulars,
+                "size" to item.size,
+                "qty" to item.qty,
+                "mrp" to item.mrp,
+                "disc" to item.disc,
+                "amount" to item.amount
+            )
+        }
+        val payload = mutableMapOf<String, Any>(
+            "id" to bill.id,
+            "bNo" to bill.bNo,
+            "gstin" to bill.gstin,
+            "date" to bill.date,
+            "time" to bill.time,
+            "mobile" to bill.mobile,
+            "items" to itemMaps,
+            "totalQty" to bill.totalQty,
+            "basicValue" to bill.basicValue,
+            "discount" to bill.discount,
+            "netValue" to bill.netValue,
+            "cardValue" to bill.cardValue,
+            "paymentMethod" to bill.paymentMethod.label,
+            "createdAt" to bill.createdAt,
+            "updatedAt" to bill.updatedAt
+        )
+        if (bill.imageBase64.isNotBlank()) {
+            payload["imageBase64"] = bill.imageBase64
+        }
+        billsRef.document(bill.id).set(payload, SetOptions.merge()).awaitTask()
+        Unit
+    }
+
+    suspend fun deleteMyStyleBill(id: String): Result<Unit> = runCatching {
+        billsRef.document(id).delete().awaitTask()
+        Unit
+    }
+
     private fun ledgerToMap(ledger: DailyLedger): Map<String, Any> {
         val kharchaMaps = ledger.kharchaItems.map { item ->
             mapOf(
@@ -274,6 +337,39 @@ class FirestoreLedgerDataSource(context: Context) {
         )
     }
 
+    private fun mapToBill(docId: String, data: Map<String, Any>): MyStyleBill {
+        val rawItems = data["items"] as? List<*> ?: emptyList<Any>()
+        val items = rawItems.mapNotNull { entry ->
+            val map = entry as? Map<*, *> ?: return@mapNotNull null
+            BillItem(
+                id = map["id"] as? String ?: "",
+                particulars = map["particulars"] as? String ?: "HAWAI",
+                size = map["size"] as? String ?: "2",
+                qty = (map["qty"] as? Number)?.toInt() ?: 1,
+                mrp = (map["mrp"] as? Number)?.toDouble() ?: 0.0,
+                disc = (map["disc"] as? Number)?.toDouble() ?: 0.0,
+                amount = (map["amount"] as? Number)?.toDouble() ?: 0.0
+            )
+        }
+        return MyStyleBill(
+            id = (data["id"] as? String)?.takeIf { it.isNotBlank() } ?: docId,
+            bNo = (data["bNo"] as? String) ?: "/CM5396",
+            gstin = (data["gstin"] as? String) ?: "",
+            date = (data["date"] as? String) ?: MyStyleBill.todayBillDate(),
+            time = (data["time"] as? String) ?: MyStyleBill.nowBillTime(),
+            mobile = (data["mobile"] as? String) ?: "",
+            items = items,
+            basicValue = (data["basicValue"] as? Number)?.toDouble() ?: 0.0,
+            discount = (data["discount"] as? Number)?.toDouble() ?: 0.0,
+            netValue = (data["netValue"] as? Number)?.toDouble() ?: 0.0,
+            cardValue = (data["cardValue"] as? Number)?.toDouble() ?: 0.0,
+            paymentMethod = BillPaymentMethod.fromString(data["paymentMethod"] as? String),
+            imageBase64 = (data["imageBase64"] as? String) ?: "",
+            createdAt = (data["createdAt"] as? Number)?.toLong() ?: System.currentTimeMillis(),
+            updatedAt = (data["updatedAt"] as? Number)?.toLong() ?: System.currentTimeMillis()
+        )
+    }
+
     private suspend fun <T> Task<T>.awaitTask(): T = suspendCancellableCoroutine { cont ->
         addOnSuccessListener { result ->
             if (cont.isActive) cont.resume(result)
@@ -292,5 +388,6 @@ class FirestoreLedgerDataSource(context: Context) {
         private const val REPORTS_COLLECTION = "hisaab_ledgers"
         private const val SALESMAN_LEDGERS_COLLECTION = "salesman_ledgers"
         private const val SALESMEN_COLLECTION = "salesmen"
+        private const val MY_STYLE_BILLS_COLLECTION = "myStyleBills"
     }
 }

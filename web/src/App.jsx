@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BadgeCheck,
@@ -62,6 +62,8 @@ import {
   renderFirestoreSafeBase64,
   renderLedgerPngBlob,
 } from './ledgerImageRenderer';
+import './bill.css';
+import { SecretBillPage, SecretPinModal } from './BillFeature';
 
 const CASH_ROWS = [
   { key: 'count500', label: '500', unit: 500, isCount: true },
@@ -117,6 +119,26 @@ export default function App() {
   const [showAddKharcha, setShowAddKharcha] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [viewingHistoryItem, setViewingHistoryItem] = useState(null);
+  const [showSecretPin, setShowSecretPin] = useState(false);
+  const [showSecretBill, setShowSecretBill] = useState(false);
+  const logoHoldTimerRef = useRef(null);
+
+  const clearLogoHold = () => {
+    if (logoHoldTimerRef.current) {
+      clearTimeout(logoHoldTimerRef.current);
+      logoHoldTimerRef.current = null;
+    }
+  };
+
+  const startLogoHold = () => {
+    clearLogoHold();
+    logoHoldTimerRef.current = setTimeout(() => {
+      logoHoldTimerRef.current = null;
+      setShowSecretPin(true);
+    }, 3000);
+  };
+
+  useEffect(() => () => clearLogoHold(), []);
 
   const showToast = (msg) => {
     setToast(msg);
@@ -511,7 +533,15 @@ export default function App() {
       <div className="ledger-frame">
         {/* 1. TOP HEADER */}
         <header className="top-header">
-          <div className="brand-logo-outer">
+          <div
+            className="brand-logo-outer"
+            onPointerDown={startLogoHold}
+            onPointerUp={clearLogoHold}
+            onPointerLeave={clearLogoHold}
+            onPointerCancel={clearLogoHold}
+            onContextMenu={(e) => e.preventDefault()}
+            style={{ touchAction: 'none', userSelect: 'none' }}
+          >
             <div className="brand-logo-inner">
               <span className="brand-logo-title">my style</span>
               <span className="brand-logo-sub">FOOTWEAR</span>
@@ -1125,6 +1155,23 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {showSecretPin && (
+        <SecretPinModal
+          onClose={() => setShowSecretPin(false)}
+          onSuccess={() => {
+            setShowSecretPin(false);
+            setShowSecretBill(true);
+          }}
+        />
+      )}
+
+      {showSecretBill && (
+        <SecretBillPage
+          onBack={() => setShowSecretBill(false)}
+          onToast={showToast}
+        />
       )}
 
       {toast && <div className="toast-banner">{toast}</div>}

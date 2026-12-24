@@ -68,3 +68,21 @@ interface DailyReportDao {
     @Query("DELETE FROM daily_reports WHERE dateKey = :dateKey")
     suspend fun deleteReport(dateKey: String)
 }
+
+@Dao
+interface MyStyleBillDao {
+    @Query("SELECT * FROM my_style_bills ORDER BY createdAt DESC")
+    fun observeAllBills(): Flow<List<MyStyleBillEntity>>
+
+    @Query("SELECT * FROM my_style_bills WHERE id = :id LIMIT 1")
+    suspend fun getBillById(id: String): MyStyleBillEntity?
+
+    @Query("SELECT * FROM my_style_bills WHERE pendingSync = 1")
+    suspend fun getPendingSyncBills(): List<MyStyleBillEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertBill(bill: MyStyleBillEntity)
+
+    @Query("DELETE FROM my_style_bills WHERE id = :id")
+    suspend fun deleteBill(id: String)
+}

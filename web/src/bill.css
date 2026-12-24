@@ -1,0 +1,306 @@
+.pin-dots {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  margin: 4px 0;
+}
+
+.pin-dot {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 1.5px solid var(--gold-rich);
+  background: var(--gold-badge-bg);
+}
+
+.pin-dot.filled {
+  background: var(--gold-bright);
+}
+
+.pin-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.pin-key-btn {
+  background: #221d15;
+  border: 1px solid #6b5322;
+  border-radius: 12px;
+  color: #ffffff;
+  font-size: 18px;
+  font-weight: 700;
+  padding: 12px 0;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Secret Bill Page */
+.bill-overlay {
+  position: fixed;
+  inset: 0;
+  background: #ebebeb;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  color: #141414;
+}
+
+.bill-topbar {
+  background: #141414;
+  color: #ffffff;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.bill-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #262626;
+  border: none;
+  color: #ffffff;
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bill-sheet-wrap {
+  width: 100%;
+  max-width: 540px;
+  margin: 10px auto 24px;
+  padding: 0 8px;
+}
+
+.bill-paper {
+  background: #ffffff;
+  border: 1px solid #d0d0d0;
+  border-radius: 12px;
+  padding: 14px 12px 16px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
+  color: #141414;
+}
+
+.bill-wordmark-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.bill-subbrand {
+  font-family: Georgia, serif;
+  font-size: 15px;
+  letter-spacing: 2px;
+  color: #141414;
+  margin-top: 2px;
+}
+
+.bill-memo-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 6px;
+}
+
+.bill-memo-line {
+  flex: 1;
+  height: 1px;
+  background: #5a5a5a;
+}
+
+.bill-memo-title {
+  font-weight: 700;
+  font-size: 15px;
+  color: #141414;
+}
+
+.bill-address {
+  text-align: center;
+  font-weight: 700;
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+
+.bill-meta-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+  font-size: 12.5px;
+}
+
+.bill-meta-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.bill-edit-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: #f5f5f5;
+  border: 1px solid #bdbdbd;
+  border-radius: 5px;
+  padding: 2px 5px;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #141414;
+  cursor: pointer;
+}
+
+.bill-table-hdr,
+.bill-table-row {
+  display: grid;
+  grid-template-columns: 28px 1.35fr 0.6fr 0.6fr 0.95fr 0.75fr 0.9fr 24px;
+  align-items: center;
+  gap: 3px;
+}
+
+.bill-table-hdr {
+  border-top: 1.5px solid #141414;
+  border-bottom: 1.5px solid #141414;
+  padding: 6px 0;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.bill-table-row {
+  border-bottom: 1px solid #eaeaea;
+  padding: 5px 0;
+  font-size: 11.5px;
+}
+
+.bill-cell-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bill-add-item-btn {
+  width: 100%;
+  margin: 8px 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: #fafafa;
+  border: 1.5px dashed #9e9e9e;
+  border-radius: 10px;
+  padding: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #141414;
+  cursor: pointer;
+}
+
+.bill-total-row {
+  border-top: 1.5px solid #141414;
+  border-bottom: 3px double #141414;
+  padding: 8px 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 700;
+  font-size: 16px;
+}
+
+.bill-summary-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 0;
+  border-bottom: 1px solid #5a5a5a;
+}
+
+.bill-summary-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+.bill-summary-line.net {
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.bill-payment-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.bill-payment-pill {
+  border-radius: 8px;
+  border: 1px solid #bdbdbd;
+  background: #f3f3f3;
+  color: #141414;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 6px 14px;
+  cursor: pointer;
+}
+
+.bill-payment-pill.active {
+  background: #141414;
+  border-color: #141414;
+  color: #ffffff;
+}
+
+.bill-barcode-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 10px 0 8px;
+}
+
+.bill-terms {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+  margin-bottom: 12px;
+}
+
+.bill-generate-btn {
+  width: 100%;
+  background: #141414;
+  color: #ffffff;
+  border: none;
+  border-radius: 12px;
+  padding: 11px 14px;
+  font-weight: 700;
+  font-size: 15px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.bill-history-card {
+  background: #ffffff;
+  border: 1px solid #dadada;
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+}

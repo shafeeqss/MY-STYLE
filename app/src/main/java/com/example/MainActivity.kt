@@ -65,6 +65,8 @@ import com.example.ui.CashRowType
 import com.example.ui.FullHisaabImageDialog
 import com.example.ui.HistoryScreen
 import com.example.ui.LedgerViewModel
+import com.example.ui.bill.SecretBillScreen
+import com.example.ui.bill.SecretPinDialog
 import com.example.ui.components.AddSalesmanButtonRow
 import com.example.ui.components.BottomActionsAndFooter
 import com.example.ui.components.GoldGlowDivider
@@ -123,6 +125,8 @@ fun HisaabKitaabApp(viewModel: LedgerViewModel = viewModel()) {
     var showGlobalDateSwitcher by remember { mutableStateOf(false) }
     var showHistoryScreen by remember { mutableStateOf(false) }
     var viewingHistoryReport by remember { mutableStateOf<DailyReportEntity?>(null) }
+    var showSecretPinDialog by remember { mutableStateOf(false) }
+    var showSecretBillPage by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.toastMessage) {
         val msg = uiState.toastMessage
@@ -176,7 +180,8 @@ fun HisaabKitaabApp(viewModel: LedgerViewModel = viewModel()) {
                         onJumpToday = { viewModel.loadAllSalesmenForDate(DailyLedger.todayKey()) },
                         onPickDate = { showGlobalDateSwitcher = true },
                         onResetToday = { viewModel.resetCurrentSalesmanCounts() },
-                        onOpenHistory = { showHistoryScreen = true }
+                        onOpenHistory = { showHistoryScreen = true },
+                        onSecretLogoLongPress = { showSecretPinDialog = true }
                     )
 
                     GoldGlowDivider(modifier = Modifier.padding(horizontal = 12.dp))
@@ -456,5 +461,21 @@ fun HisaabKitaabApp(viewModel: LedgerViewModel = viewModel()) {
         ) {
             DatePicker(state = pickerState)
         }
+    }
+
+    if (showSecretPinDialog) {
+        SecretPinDialog(
+            onSuccess = {
+                showSecretPinDialog = false
+                showSecretBillPage = true
+            },
+            onDismiss = { showSecretPinDialog = false }
+        )
+    }
+
+    if (showSecretBillPage) {
+        SecretBillScreen(
+            onBackToOldApp = { showSecretBillPage = false }
+        )
     }
 }

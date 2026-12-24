@@ -27,3 +27,4 @@ export const db = initializeFirestore(app, {
 export const LEDGERS_COLLECTION = 'hisaab_ledgers';
 export const SALESMAN_LEDGERS_COLLECTION = 'salesman_ledgers';
 export const SALESMEN_COLLECTION = 'salesmen';
+export const MY_STYLE_BILLS_COLLECTION = 'myStyleBills';
