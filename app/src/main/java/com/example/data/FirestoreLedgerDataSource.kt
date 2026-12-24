@@ -45,15 +45,62 @@ class FirestoreLedgerDataSource(context: Context) {
         }
     }
 
-    private val collectionRef
-        get() = firestore.collection(COLLECTION_NAME)
+    private val reportsRef
+        get() = firestore.collection(REPORTS_COLLECTION)
 
-    fun observeAllLedgers(): Flow<List<DailyLedger>> = callbackFlow {
-        val registration = collectionRef
+    private val salesmanLedgersRef
+        get() = firestore.collection(SALESMAN_LEDGERS_COLLECTION)
+
+    private val salesmenRef
+        get() = firestore.collection(SALESMEN_COLLECTION)
+
+    // Combined daily reports for History & Base64 PNG backup
+    fun observeAllReports(): Flow<List<DailyReportEntity>> = callbackFlow {
+        val registration = reportsRef
             .orderBy("dateKey", Query.Direction.DESCENDING)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    Log.w(TAG, "Firestore listener error: ${error.message}")
+                    Log.w(TAG, "Firestore reports listener error: ${error.message}")
+                    return@addSnapshotListener
+                }
+                if (snapshot != null) {
+                    val reports = snapshot.documents.mapNotNull { doc ->
+                        doc.data?.let { data -> mapToReport(doc.id, data) }
+                    }
+                    trySend(reports)
+                }
+            }
+        awaitClose { registration.remove() }
+    }
+
+    suspend fun saveDailyReport(report: DailyReportEntity): Result<Unit> = runCatching {
+        val payload = mutableMapOf<String, Any>(
+            "dateKey" to report.dateKey,
+            "displayDate" to report.displayDate,
+            "salesmanName" to report.salesmanSummary,
+            "totalCash" to report.totalCash,
+            "totalKharcha" to report.totalKharcha,
+            "balance" to report.balance,
+            "updatedAt" to report.updatedAt
+        )
+        if (report.imageBase64.isNotBlank()) {
+            payload["imageBase64"] = report.imageBase64
+        }
+        reportsRef.document(report.dateKey).set(payload, SetOptions.merge()).awaitTask()
+        Unit
+    }
+
+    suspend fun deleteDailyReport(dateKey: String): Result<Unit> = runCatching {
+        reportsRef.document(dateKey).delete().awaitTask()
+        Unit
+    }
+
+    // Per-salesman, per-date ledger entries
+    fun observeAllSalesmanLedgers(): Flow<List<DailyLedger>> = callbackFlow {
+        val registration = salesmanLedgersRef
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Log.w(TAG, "Firestore salesman ledgers listener error: ${error.message}")
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {
@@ -66,32 +113,76 @@ class FirestoreLedgerDataSource(context: Context) {
         awaitClose { registration.remove() }
     }
 
-    suspend fun getLedgerByDate(dateKey: String): DailyLedger? {
+    suspend fun getSalesmanLedger(entryKey: String): DailyLedger? {
         return try {
-            val doc = collectionRef.document(dateKey).get().awaitTask()
+            val doc = salesmanLedgersRef.document(entryKey).get().awaitTask()
             val data = doc.data ?: return null
             mapToLedger(doc.id, data)
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to fetch ledger $dateKey from Firestore: ${e.message}")
+            Log.w(TAG, "Failed to fetch salesman ledger $entryKey: ${e.message}")
             null
         }
     }
 
-    suspend fun saveLedger(ledger: DailyLedger): Result<Unit> = runCatching {
+    suspend fun saveSalesmanLedger(ledger: DailyLedger): Result<Unit> = runCatching {
         val payload = ledgerToMap(ledger)
-        collectionRef.document(ledger.dateKey).set(payload, SetOptions.merge()).awaitTask()
+        salesmanLedgersRef.document(ledger.entryKey).set(payload, SetOptions.merge()).awaitTask()
         Unit
     }
 
-    suspend fun saveLedgerImageBase64(ledger: DailyLedger, base64: String): Result<Unit> = runCatching {
-        val payload = ledgerToMap(ledger.copy(imageBase64 = base64)).toMutableMap()
-        payload["imageBase64"] = base64
-        collectionRef.document(ledger.dateKey).set(payload, SetOptions.merge()).awaitTask()
+    suspend fun deleteSalesmanLedger(entryKey: String): Result<Unit> = runCatching {
+        salesmanLedgersRef.document(entryKey).delete().awaitTask()
         Unit
     }
 
-    suspend fun deleteLedger(dateKey: String): Result<Unit> = runCatching {
-        collectionRef.document(dateKey).delete().awaitTask()
+    // Salesmen list
+    fun observeSalesmen(): Flow<List<SalesmanEntity>> = callbackFlow {
+        val registration = salesmenRef
+            .orderBy("sortOrder", Query.Direction.ASCENDING)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Log.w(TAG, "Firestore salesmen listener error: ${error.message}")
+                    return@addSnapshotListener
+                }
+                if (snapshot != null) {
+                    val items = snapshot.documents.mapNotNull { doc ->
+                        val data = doc.data ?: return@mapNotNull null
+                        val id = (data["id"] as? String)?.takeIf { it.isNotBlank() } ?: doc.id
+                        val name = (data["name"] as? String)?.trim()?.takeIf { it.isNotBlank() } ?: doc.id
+                        SalesmanEntity(
+                            id = id,
+                            name = name,
+                            defaultJoinTime = (data["defaultJoinTime"] as? String)?.takeIf { it.isNotBlank() }
+                                ?: "09:30 AM",
+                            activeDateKey = (data["activeDateKey"] as? String)?.takeIf { it.isNotBlank() }
+                                ?: DailyLedger.todayKey(),
+                            dayType = DayType.fromKey(data["dayType"] as? String).key,
+                            sortOrder = (data["sortOrder"] as? Number)?.toInt() ?: 0,
+                            createdAt = (data["createdAt"] as? Number)?.toLong() ?: System.currentTimeMillis()
+                        )
+                    }
+                    trySend(items)
+                }
+            }
+        awaitClose { registration.remove() }
+    }
+
+    suspend fun saveSalesman(salesman: SalesmanEntity): Result<Unit> = runCatching {
+        val payload = mapOf(
+            "id" to salesman.id,
+            "name" to salesman.name,
+            "defaultJoinTime" to salesman.defaultJoinTime,
+            "activeDateKey" to salesman.activeDateKey,
+            "dayType" to salesman.dayType,
+            "sortOrder" to salesman.sortOrder,
+            "createdAt" to salesman.createdAt
+        )
+        salesmenRef.document(salesman.id).set(payload, SetOptions.merge()).awaitTask()
+        Unit
+    }
+
+    suspend fun deleteSalesman(id: String): Result<Unit> = runCatching {
+        salesmenRef.document(id).delete().awaitTask()
         Unit
     }
 
@@ -104,11 +195,14 @@ class FirestoreLedgerDataSource(context: Context) {
                 "iconType" to item.iconType.key
             )
         }
-        val base = mutableMapOf<String, Any>(
+        return mutableMapOf<String, Any>(
+            "entryKey" to ledger.entryKey,
             "dateKey" to ledger.dateKey,
+            "salesmanId" to ledger.salesmanId,
             "displayDate" to ledger.displayDate,
             "salesmanName" to ledger.salesmanName,
             "joinTime" to ledger.joinTime,
+            "dayType" to ledger.dayType.key,
             "count500" to ledger.count500,
             "count200" to ledger.count200,
             "count100" to ledger.count100,
@@ -123,14 +217,14 @@ class FirestoreLedgerDataSource(context: Context) {
             "balance" to ledger.balance,
             "updatedAt" to ledger.updatedAt
         )
-        if (ledger.imageBase64.isNotBlank()) {
-            base["imageBase64"] = ledger.imageBase64
-        }
-        return base
     }
 
     private fun mapToLedger(docId: String, data: Map<String, Any>): DailyLedger {
-        val dateKey = (data["dateKey"] as? String)?.takeIf { it.isNotBlank() } ?: docId
+        val entryKey = (data["entryKey"] as? String)?.takeIf { it.isNotBlank() } ?: docId
+        val dateKey = (data["dateKey"] as? String)?.takeIf { it.isNotBlank() }
+            ?: entryKey.substringBefore("__", DailyLedger.todayKey())
+        val salesmanId = (data["salesmanId"] as? String)?.takeIf { it.isNotBlank() }
+            ?: entryKey.substringAfter("__", DailyLedger.DEFAULT_SALESMAN_ID)
         val rawItems = data["kharchaItems"] as? List<*> ?: emptyList<Any>()
         val items = rawItems.mapNotNull { entry ->
             val map = entry as? Map<*, *> ?: return@mapNotNull null
@@ -142,11 +236,14 @@ class FirestoreLedgerDataSource(context: Context) {
             )
         }
         return DailyLedger(
+            entryKey = entryKey,
             dateKey = dateKey,
+            salesmanId = salesmanId,
             displayDate = (data["displayDate"] as? String)?.takeIf { it.isNotBlank() }
                 ?: DailyLedger.formatDisplayDate(dateKey),
-            salesmanName = (data["salesmanName"] as? String) ?: "Salesman Name",
-            joinTime = (data["joinTime"] as? String) ?: "09:30 AM",
+            salesmanName = (data["salesmanName"] as? String) ?: DailyLedger.DEFAULT_SALESMAN_NAME,
+            joinTime = (data["joinTime"] as? String) ?: DailyLedger.DEFAULT_JOIN_TIME,
+            dayType = DayType.fromKey(data["dayType"] as? String),
             count500 = (data["count500"] as? Number)?.toInt() ?: 0,
             count200 = (data["count200"] as? Number)?.toInt() ?: 0,
             count100 = (data["count100"] as? Number)?.toInt() ?: 0,
@@ -161,44 +258,20 @@ class FirestoreLedgerDataSource(context: Context) {
         )
     }
 
-    private val salesmenRef
-        get() = firestore.collection(SALESMEN_COLLECTION)
-
-    fun observeSalesmen(): Flow<List<SalesmanEntity>> = callbackFlow {
-        val registration = salesmenRef
-            .orderBy("createdAt", Query.Direction.ASCENDING)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null) {
-                    Log.w(TAG, "Firestore salesmen listener error: ${error.message}")
-                    return@addSnapshotListener
-                }
-                if (snapshot != null) {
-                    val items = snapshot.documents.mapNotNull { doc ->
-                        val name = (doc.getString("name") ?: doc.id).trim()
-                        if (name.isEmpty()) return@mapNotNull null
-                        SalesmanEntity(
-                            name = name,
-                            createdAt = (doc.getLong("createdAt")) ?: System.currentTimeMillis()
-                        )
-                    }
-                    trySend(items)
-                }
-            }
-        awaitClose { registration.remove() }
-    }
-
-    suspend fun saveSalesman(salesman: SalesmanEntity): Result<Unit> = runCatching {
-        val payload = mapOf(
-            "name" to salesman.name,
-            "createdAt" to salesman.createdAt
+    private fun mapToReport(docId: String, data: Map<String, Any>): DailyReportEntity {
+        val dateKey = (data["dateKey"] as? String)?.takeIf { it.isNotBlank() } ?: docId
+        return DailyReportEntity(
+            dateKey = dateKey,
+            displayDate = (data["displayDate"] as? String)?.takeIf { it.isNotBlank() }
+                ?: DailyLedger.formatDisplayDate(dateKey),
+            salesmanSummary = (data["salesmanName"] as? String) ?: DailyLedger.DEFAULT_SALESMAN_NAME,
+            totalCash = (data["totalCash"] as? Number)?.toInt() ?: 0,
+            totalKharcha = (data["totalKharcha"] as? Number)?.toInt() ?: 0,
+            balance = (data["balance"] as? Number)?.toInt() ?: 0,
+            imageBase64 = (data["imageBase64"] as? String) ?: "",
+            updatedAt = (data["updatedAt"] as? Number)?.toLong() ?: System.currentTimeMillis(),
+            pendingSync = false
         )
-        salesmenRef.document(salesman.name).set(payload, SetOptions.merge()).awaitTask()
-        Unit
-    }
-
-    suspend fun deleteSalesman(name: String): Result<Unit> = runCatching {
-        salesmenRef.document(name).delete().awaitTask()
-        Unit
     }
 
     private suspend fun <T> Task<T>.awaitTask(): T = suspendCancellableCoroutine { cont ->
@@ -216,7 +289,8 @@ class FirestoreLedgerDataSource(context: Context) {
     companion object {
         private const val TAG = "FirestoreLedgerDS"
         private const val APP_NAME = "MyStyleHisaabApp"
-        private const val COLLECTION_NAME = "hisaab_ledgers"
+        private const val REPORTS_COLLECTION = "hisaab_ledgers"
+        private const val SALESMAN_LEDGERS_COLLECTION = "salesman_ledgers"
         private const val SALESMEN_COLLECTION = "salesmen"
     }
 }

@@ -1,7 +1,6 @@
 package com.example.ui
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -63,7 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
-import com.example.data.DailyLedger
+import com.example.data.DailyReportEntity
 import com.example.ui.theme.AmberBalance
 import com.example.ui.theme.CardBackgroundBrush
 import com.example.ui.theme.CardElevated
@@ -82,19 +81,16 @@ import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.TextWhite
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.io.File
 
 @Composable
 fun HistoryScreen(
-    ledgers: List<DailyLedger>,
+    reports: List<DailyReportEntity>,
     currentDateKey: String,
-    loadThumbnail: (DailyLedger, (Bitmap) -> Unit) -> Unit,
+    loadThumbnail: (DailyReportEntity, (Bitmap) -> Unit) -> Unit,
     onClose: () -> Unit,
-    onSelectLedgerToView: (DailyLedger) -> Unit,
-    onLoadLedgerInEditor: (DailyLedger) -> Unit,
-    onDeleteLedger: (String) -> Unit
+    onSelectReportToView: (DailyReportEntity) -> Unit,
+    onLoadReportInEditor: (DailyReportEntity) -> Unit,
+    onDeleteReport: (String) -> Unit
 ) {
     BackHandler(onBack = onClose)
 
@@ -106,7 +102,6 @@ fun HistoryScreen(
             .navigationBarsPadding()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -141,7 +136,7 @@ fun HistoryScreen(
                 }
             }
 
-            if (ledgers.isEmpty()) {
+            if (reports.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -169,14 +164,14 @@ fun HistoryScreen(
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(ledgers, key = { it.dateKey }) { item ->
-                        HistoryLedgerCard(
-                            ledger = item,
+                    items(reports, key = { it.dateKey }) { item ->
+                        HistoryReportCard(
+                            report = item,
                             isCurrent = item.dateKey == currentDateKey,
                             loadThumbnail = loadThumbnail,
-                            onViewImage = { onSelectLedgerToView(item) },
-                            onEditInLedger = { onLoadLedgerInEditor(item) },
-                            onDelete = { onDeleteLedger(item.dateKey) }
+                            onViewImage = { onSelectReportToView(item) },
+                            onEditInLedger = { onLoadReportInEditor(item) },
+                            onDelete = { onDeleteReport(item.dateKey) }
                         )
                     }
                 }
@@ -186,20 +181,20 @@ fun HistoryScreen(
 }
 
 @Composable
-private fun HistoryLedgerCard(
-    ledger: DailyLedger,
+private fun HistoryReportCard(
+    report: DailyReportEntity,
     isCurrent: Boolean,
-    loadThumbnail: (DailyLedger, (Bitmap) -> Unit) -> Unit,
+    loadThumbnail: (DailyReportEntity, (Bitmap) -> Unit) -> Unit,
     onViewImage: () -> Unit,
     onEditInLedger: () -> Unit,
     onDelete: () -> Unit
 ) {
-    var thumbnailBitmap by remember(ledger.snapshotPath, ledger.imageBase64, ledger.updatedAt) {
+    var thumbnailBitmap by remember(report.snapshotPath, report.imageBase64, report.updatedAt) {
         mutableStateOf<Bitmap?>(null)
     }
 
-    LaunchedEffect(ledger.snapshotPath, ledger.imageBase64, ledger.updatedAt) {
-        loadThumbnail(ledger) { bmp ->
+    LaunchedEffect(report.snapshotPath, report.imageBase64, report.updatedAt) {
+        loadThumbnail(report) { bmp ->
             thumbnailBitmap = bmp
         }
     }
@@ -216,10 +211,9 @@ private fun HistoryLedgerCard(
             )
             .clickable(onClick = onViewImage)
             .padding(12.dp)
-            .testTag("history_item_${ledger.dateKey}"),
+            .testTag("history_item_${report.dateKey}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Hisaab Image Thumbnail Preview
         Box(
             modifier = Modifier
                 .width(74.dp)
@@ -233,7 +227,7 @@ private fun HistoryLedgerCard(
             if (bmp != null) {
                 Image(
                     bitmap = bmp.asImageBitmap(),
-                    contentDescription = "Hisaab preview for ${ledger.displayDate}",
+                    contentDescription = "Hisaab preview for ${report.displayDate}",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -259,14 +253,14 @@ private fun HistoryLedgerCard(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = ledger.displayDate,
+                    text = report.displayDate,
                     fontFamily = LuxurySerifFont,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 17.sp,
                     color = GoldBright
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (ledger.imageBase64.isNotBlank()) {
+                    if (report.imageBase64.isNotBlank()) {
                         Text(
                             text = "SAVED PNG",
                             fontSize = 9.sp,
@@ -294,7 +288,7 @@ private fun HistoryLedgerCard(
             }
 
             Text(
-                text = ledger.salesmanName,
+                text = report.salesmanSummary,
                 fontSize = 13.sp,
                 color = TextWhite,
                 maxLines = 1,
@@ -308,7 +302,7 @@ private fun HistoryLedgerCard(
                 Column {
                     Text("Cash", fontSize = 10.sp, color = TextMuted)
                     Text(
-                        "₹${ledger.totalCash}",
+                        "₹${report.totalCash}",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         color = EmeraldCash
@@ -317,7 +311,7 @@ private fun HistoryLedgerCard(
                 Column {
                     Text("Kharcha", fontSize = 10.sp, color = TextMuted)
                     Text(
-                        "${ledger.totalKharcha}",
+                        "${report.totalKharcha}",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         color = CrimsonBright
@@ -326,10 +320,10 @@ private fun HistoryLedgerCard(
                 Column {
                     Text("Balance", fontSize = 10.sp, color = TextMuted)
                     Text(
-                        "${ledger.balance}",
+                        "${report.balance}",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (ledger.balance >= 0) GoldBright else AmberBalance
+                        color = if (report.balance >= 0) GoldBright else AmberBalance
                     )
                 }
             }
@@ -374,19 +368,19 @@ private fun HistoryLedgerCard(
 
 @Composable
 fun FullHisaabImageDialog(
-    ledger: DailyLedger,
-    loadBitmap: (DailyLedger, (Bitmap) -> Unit) -> Unit,
-    onShare: (DailyLedger) -> Unit,
-    onDownload: (DailyLedger) -> Unit,
-    onOpenInEditor: (DailyLedger) -> Unit,
+    report: DailyReportEntity,
+    loadBitmap: (DailyReportEntity, (Bitmap) -> Unit) -> Unit,
+    onShare: (DailyReportEntity) -> Unit,
+    onDownload: (DailyReportEntity) -> Unit,
+    onOpenInEditor: (DailyReportEntity) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var previewBitmap by remember(ledger.dateKey, ledger.updatedAt) {
+    var previewBitmap by remember(report.dateKey, report.updatedAt) {
         mutableStateOf<Bitmap?>(null)
     }
 
-    LaunchedEffect(ledger.dateKey, ledger.updatedAt) {
-        loadBitmap(ledger) { bmp ->
+    LaunchedEffect(report.dateKey, report.updatedAt) {
+        loadBitmap(report) { bmp ->
             previewBitmap = bmp
         }
     }
@@ -412,14 +406,14 @@ fun FullHisaabImageDialog(
                 ) {
                     Column {
                         Text(
-                            text = ledger.displayDate,
+                            text = report.displayDate,
                             fontFamily = LuxurySerifFont,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 20.sp,
                             color = GoldBright
                         )
                         Text(
-                            text = ledger.salesmanName,
+                            text = report.salesmanSummary,
                             fontSize = 12.sp,
                             color = TextSecondary
                         )
@@ -445,7 +439,7 @@ fun FullHisaabImageDialog(
                     if (bmp != null) {
                         Image(
                             bitmap = bmp.asImageBitmap(),
-                            contentDescription = "Full Hisaab image for ${ledger.displayDate}",
+                            contentDescription = "Full Hisaab image for ${report.displayDate}",
                             contentScale = ContentScale.FillWidth,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -465,7 +459,7 @@ fun FullHisaabImageDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(
-                        onClick = { onShare(ledger) },
+                        onClick = { onShare(report) },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = GoldBright,
                             contentColor = ObsidianBlack
@@ -478,7 +472,7 @@ fun FullHisaabImageDialog(
                     }
 
                     OutlinedButton(
-                        onClick = { onDownload(ledger) },
+                        onClick = { onDownload(report) },
                         border = BorderStroke(1.dp, GoldBright),
                         modifier = Modifier.weight(1f)
                     ) {
@@ -493,7 +487,7 @@ fun FullHisaabImageDialog(
                     }
 
                     OutlinedButton(
-                        onClick = { onOpenInEditor(ledger) },
+                        onClick = { onOpenInEditor(report) },
                         border = BorderStroke(1.dp, GoldBorderSubtle),
                         modifier = Modifier.weight(0.9f)
                     ) {

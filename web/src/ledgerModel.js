@@ -6,12 +6,18 @@ export const KHARCHA_ICONS = [
   { key: 'other', label: 'Expense' },
 ];
 
+export const DEFAULT_SALESMAN_ID = 'salesman_haleed';
+
 export function todayKey() {
   const now = new Date();
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+export function makeEntryKey(dateKey, salesmanId) {
+  return `${dateKey}__${salesmanId}`;
 }
 
 export function formatDisplayDate(dateKey) {
@@ -25,6 +31,18 @@ export function formatDisplayDate(dateKey) {
     month: 'short',
     year: 'numeric',
   });
+}
+
+export function createDefaultSalesman(dateKey = todayKey()) {
+  return {
+    id: DEFAULT_SALESMAN_ID,
+    name: 'HALEED',
+    defaultJoinTime: '11:28 AM',
+    activeDateKey: dateKey,
+    dayType: 'FULL',
+    sortOrder: 0,
+    createdAt: 1,
+  };
 }
 
 export function computeTotals(ledger) {
@@ -50,41 +68,21 @@ export function computeTotals(ledger) {
   };
 }
 
-export function createInitialSampleLedger(dateKey = todayKey()) {
-  return {
-    dateKey,
-    displayDate: formatDisplayDate(dateKey),
-    salesmanName: 'Salesman Name',
-    joinTime: '09:30 AM',
-    count500: 1,
-    count200: 1,
-    count100: 1,
-    count50: 1,
-    count20: 1,
-    count10: 1,
-    coinAmount: 10,
-    otherAmount: 100,
-    kharchaItems: [
-      { id: 'load', title: 'Load', amount: 50, iconType: 'load' },
-      { id: 'offer', title: 'Offer', amount: 30, iconType: 'offer' },
-      { id: 'tea', title: 'Tea', amount: 20, iconType: 'tea' },
-      { id: 'id', title: 'I-D', amount: 3400, iconType: 'id' },
-    ],
-    imageBase64: '',
-    updatedAt: Date.now(),
-  };
-}
-
 export function createEmptyLedger(
-  dateKey,
-  salesmanName = 'Salesman Name',
-  joinTime = '09:30 AM'
+  dateKey = todayKey(),
+  salesmanId = DEFAULT_SALESMAN_ID,
+  salesmanName = 'HALEED',
+  joinTime = '11:28 AM',
+  dayType = 'FULL'
 ) {
   return {
+    entryKey: makeEntryKey(dateKey, salesmanId),
     dateKey,
+    salesmanId,
     displayDate: formatDisplayDate(dateKey),
     salesmanName,
     joinTime,
+    dayType,
     count500: 0,
     count200: 0,
     count100: 0,
@@ -101,11 +99,14 @@ export function createEmptyLedger(
 
 export function ledgerToPayload(ledger) {
   const { totalCash, totalKharcha, balance } = computeTotals(ledger);
-  const payload = {
+  return {
+    entryKey: ledger.entryKey || makeEntryKey(ledger.dateKey, ledger.salesmanId || DEFAULT_SALESMAN_ID),
     dateKey: ledger.dateKey,
+    salesmanId: ledger.salesmanId || DEFAULT_SALESMAN_ID,
     displayDate: ledger.displayDate || formatDisplayDate(ledger.dateKey),
-    salesmanName: ledger.salesmanName || 'Salesman Name',
-    joinTime: ledger.joinTime || '09:30 AM',
+    salesmanName: ledger.salesmanName || 'HALEED',
+    joinTime: ledger.joinTime || '11:28 AM',
+    dayType: ledger.dayType || 'FULL',
     count500: Number(ledger.count500) || 0,
     count200: Number(ledger.count200) || 0,
     count100: Number(ledger.count100) || 0,
@@ -125,19 +126,20 @@ export function ledgerToPayload(ledger) {
     balance,
     updatedAt: ledger.updatedAt || Date.now(),
   };
-  if (ledger.imageBase64) {
-    payload.imageBase64 = ledger.imageBase64;
-  }
-  return payload;
 }
 
 export function docToLedger(docId, data) {
-  const dateKey = data.dateKey || docId;
+  const entryKey = data.entryKey || docId;
+  const dateKey = data.dateKey || String(entryKey).split('__')[0] || todayKey();
+  const salesmanId = data.salesmanId || String(entryKey).split('__')[1] || DEFAULT_SALESMAN_ID;
   return {
+    entryKey,
     dateKey,
+    salesmanId,
     displayDate: data.displayDate || formatDisplayDate(dateKey),
-    salesmanName: data.salesmanName || 'Salesman Name',
-    joinTime: data.joinTime || '09:30 AM',
+    salesmanName: data.salesmanName || 'HALEED',
+    joinTime: data.joinTime || '11:28 AM',
+    dayType: data.dayType === 'HALF' ? 'HALF' : 'FULL',
     count500: Number(data.count500) || 0,
     count200: Number(data.count200) || 0,
     count100: Number(data.count100) || 0,

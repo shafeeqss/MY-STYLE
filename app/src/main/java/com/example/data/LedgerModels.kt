@@ -9,6 +9,16 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
+enum class DayType(val key: String, val label: String) {
+    FULL("FULL", "Full Day"),
+    HALF("HALF", "Half Day");
+
+    companion object {
+        fun fromKey(key: String?): DayType =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: FULL
+    }
+}
+
 enum class KharchaIconType(val key: String, val label: String) {
     LOAD("load", "Load"),
     OFFER("offer", "Offer"),
@@ -31,16 +41,27 @@ data class KharchaItem(
 
 @Entity(tableName = "salesmen")
 data class SalesmanEntity(
-    @PrimaryKey val name: String,
+    @PrimaryKey val id: String,
+    val name: String,
+    val defaultJoinTime: String = "09:30 AM",
+    val activeDateKey: String = DailyLedger.todayKey(),
+    val dayType: String = DayType.FULL.key,
+    val sortOrder: Int = 0,
     val createdAt: Long = System.currentTimeMillis()
-)
+) {
+    val resolvedDayType: DayType
+        get() = DayType.fromKey(dayType)
+}
 
 @Entity(tableName = "daily_ledgers")
 data class DailyLedgerEntity(
-    @PrimaryKey val dateKey: String,
+    @PrimaryKey val entryKey: String,
+    val dateKey: String,
+    val salesmanId: String,
     val displayDate: String,
     val salesmanName: String,
     val joinTime: String,
+    val dayType: String = DayType.FULL.key,
     val count500: Int,
     val count200: Int,
     val count100: Int,
@@ -59,11 +80,28 @@ data class DailyLedgerEntity(
     val pendingSync: Boolean = false
 )
 
+@Entity(tableName = "daily_reports")
+data class DailyReportEntity(
+    @PrimaryKey val dateKey: String,
+    val displayDate: String,
+    val salesmanSummary: String,
+    val totalCash: Int,
+    val totalKharcha: Int,
+    val balance: Int,
+    val snapshotPath: String = "",
+    val imageBase64: String = "",
+    val updatedAt: Long = System.currentTimeMillis(),
+    val pendingSync: Boolean = false
+)
+
 data class DailyLedger(
+    val entryKey: String,
     val dateKey: String,
+    val salesmanId: String,
     val displayDate: String,
     val salesmanName: String,
     val joinTime: String,
+    val dayType: DayType = DayType.FULL,
     val count500: Int,
     val count200: Int,
     val count100: Int,
@@ -98,10 +136,13 @@ data class DailyLedger(
         overrideImageBase64: String = imageBase64,
         pendingSync: Boolean = false
     ): DailyLedgerEntity = DailyLedgerEntity(
+        entryKey = entryKey,
         dateKey = dateKey,
+        salesmanId = salesmanId,
         displayDate = displayDate,
         salesmanName = salesmanName,
         joinTime = joinTime,
+        dayType = dayType.key,
         count500 = count500,
         count200 = count200,
         count100 = count100,
@@ -121,6 +162,12 @@ data class DailyLedger(
     )
 
     companion object {
+        const val DEFAULT_SALESMAN_ID = "salesman_haleed"
+        const val DEFAULT_SALESMAN_NAME = "HALEED"
+        const val DEFAULT_JOIN_TIME = "11:28 AM"
+
+        fun makeEntryKey(dateKey: String, salesmanId: String): String = "${dateKey}__${salesmanId}"
+
         fun todayKey(): String =
             SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
@@ -137,40 +184,30 @@ data class DailyLedger(
             }
         }
 
-        fun createInitialSampleLedger(
-            dateKey: String = todayKey(),
-            salesmanName: String = "Salesman Name",
-            joinTime: String = "09:30 AM"
-        ): DailyLedger = DailyLedger(
-            dateKey = dateKey,
-            displayDate = formatDisplayDate(dateKey),
-            salesmanName = salesmanName,
-            joinTime = joinTime,
-            count500 = 1,
-            count200 = 1,
-            count100 = 1,
-            count50 = 1,
-            count20 = 1,
-            count10 = 1,
-            coinAmount = 10,
-            otherAmount = 100,
-            kharchaItems = listOf(
-                KharchaItem(id = "load", title = "Load", amount = 50, iconType = KharchaIconType.LOAD),
-                KharchaItem(id = "offer", title = "Offer", amount = 30, iconType = KharchaIconType.OFFER),
-                KharchaItem(id = "tea", title = "Tea", amount = 20, iconType = KharchaIconType.TEA),
-                KharchaItem(id = "id", title = "I-D", amount = 3400, iconType = KharchaIconType.ID)
-            )
+        fun createDefaultSalesman(dateKey: String = todayKey()): SalesmanEntity = SalesmanEntity(
+            id = DEFAULT_SALESMAN_ID,
+            name = DEFAULT_SALESMAN_NAME,
+            defaultJoinTime = DEFAULT_JOIN_TIME,
+            activeDateKey = dateKey,
+            dayType = DayType.FULL.key,
+            sortOrder = 0,
+            createdAt = 1L
         )
 
         fun createEmptyLedger(
             dateKey: String,
-            salesmanName: String = "Salesman Name",
-            joinTime: String = "09:30 AM"
+            salesmanId: String = DEFAULT_SALESMAN_ID,
+            salesmanName: String = DEFAULT_SALESMAN_NAME,
+            joinTime: String = DEFAULT_JOIN_TIME,
+            dayType: DayType = DayType.FULL
         ): DailyLedger = DailyLedger(
+            entryKey = makeEntryKey(dateKey, salesmanId),
             dateKey = dateKey,
+            salesmanId = salesmanId,
             displayDate = formatDisplayDate(dateKey),
             salesmanName = salesmanName,
             joinTime = joinTime,
+            dayType = dayType,
             count500 = 0,
             count200 = 0,
             count100 = 0,
@@ -185,10 +222,13 @@ data class DailyLedger(
 }
 
 fun DailyLedgerEntity.toDomain(): DailyLedger = DailyLedger(
+    entryKey = entryKey,
     dateKey = dateKey,
+    salesmanId = salesmanId,
     displayDate = displayDate,
     salesmanName = salesmanName,
     joinTime = joinTime,
+    dayType = DayType.fromKey(dayType),
     count500 = count500,
     count200 = count200,
     count100 = count100,

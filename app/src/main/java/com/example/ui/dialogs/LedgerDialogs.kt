@@ -184,17 +184,15 @@ fun AddSalesmanDialog(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditSalesmanDialog(
-    initialName: String,
-    initialJoinTime: String,
-    initialDateKey: String,
-    salesmen: List<SalesmanEntity> = emptyList(),
-    onDeleteSalesman: (String) -> Unit = {},
+    salesman: SalesmanEntity,
+    canDelete: Boolean,
+    onDeleteSalesman: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (name: String, joinTime: String, dateKey: String) -> Unit
 ) {
-    var name by remember { mutableStateOf(initialName) }
-    var joinTime by remember { mutableStateOf(initialJoinTime) }
-    var selectedDateKey by remember { mutableStateOf(initialDateKey) }
+    var name by remember { mutableStateOf(salesman.name) }
+    var joinTime by remember { mutableStateOf(salesman.defaultJoinTime) }
+    var selectedDateKey by remember { mutableStateOf(salesman.activeDateKey) }
     var showDatePicker by remember { mutableStateOf(false) }
 
     val timePresets = listOf("09:00 AM", "09:30 AM", "10:00 AM", "10:30 AM", "11:00 AM")
@@ -217,7 +215,7 @@ fun EditSalesmanDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Edit Salesman & Date",
+                        text = "Edit ${salesman.name}",
                         fontFamily = LuxurySerifFont,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 20.sp,
@@ -229,61 +227,6 @@ fun EditSalesmanDialog(
                             contentDescription = "Close",
                             tint = TextSecondary
                         )
-                    }
-                }
-
-                if (salesmen.isNotEmpty()) {
-                    Text(
-                        text = "Saved Salesmen",
-                        fontSize = 11.5.sp,
-                        color = TextSecondary
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        salesmen.forEach { item ->
-                            val selected = name.equals(item.name, ignoreCase = true)
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (selected) GoldBright else GoldBadgeBg)
-                                    .border(1.dp, GoldBorderSubtle, RoundedCornerShape(10.dp)),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .clickable { name = item.name }
-                                        .padding(start = 10.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
-                                    contentAlignment = Alignment.CenterStart
-                                ) {
-                                    Text(
-                                        text = item.name,
-                                        color = if (selected) ObsidianBlack else GoldBright,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .clip(CircleShape)
-                                        .clickable { onDeleteSalesman(item.name) }
-                                        .padding(horizontal = 6.dp, vertical = 6.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = "Delete salesman",
-                                        tint = if (selected) ObsidianBlack else CrimsonSoft,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
 
@@ -370,6 +313,25 @@ fun EditSalesmanDialog(
                             contentDescription = "Choose Date",
                             tint = GoldBright
                         )
+                    }
+                }
+
+                if (canDelete) {
+                    OutlinedButton(
+                        onClick = onDeleteSalesman,
+                        border = BorderStroke(1.dp, CrimsonSoft),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("remove_salesman_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = null,
+                            tint = CrimsonBright,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Remove Salesman", color = CrimsonBright)
                     }
                 }
 

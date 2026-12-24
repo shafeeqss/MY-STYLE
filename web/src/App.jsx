@@ -39,15 +39,22 @@ import {
 import { Capacitor } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
-import { db, LEDGERS_COLLECTION, SALESMEN_COLLECTION } from './firebase';
+import {
+  db,
+  LEDGERS_COLLECTION,
+  SALESMAN_LEDGERS_COLLECTION,
+  SALESMEN_COLLECTION,
+} from './firebase';
 import {
   computeTotals,
+  createDefaultSalesman,
   createEmptyLedger,
-  createInitialSampleLedger,
+  DEFAULT_SALESMAN_ID,
   docToLedger,
   formatDisplayDate,
   KHARCHA_ICONS,
   ledgerToPayload,
+  makeEntryKey,
   todayKey,
 } from './ledgerModel';
 import {
@@ -83,20 +90,28 @@ function KharchaIcon({ type }) {
 }
 
 export default function App() {
-  const [ledger, setLedger] = useState(() => createInitialSampleLedger());
+  const [salesmen, setSalesmen] = useState(() => {
+    try {
+      const cached = JSON.parse(localStorage.getItem('mystyle_salesmen_v2') || '[]');
+      if (Array.isArray(cached) && cached.length > 0) return cached;
+    } catch {
+      // Ignore cache error
+    }
+    return [createDefaultSalesman()];
+  });
+  const [selectedSalesmanId, setSelectedSalesmanId] = useState(() => salesmen[0]?.id || DEFAULT_SALESMAN_ID);
+  const [ledgersBySalesman, setLedgersBySalesman] = useState({});
   const [historyList, setHistoryList] = useState([]);
-  const [salesmen, setSalesmen] = useState([]);
   const [showSummary, setShowSummary] = useState(true);
   const [isSynced, setIsSynced] = useState(true);
   const [lastSavedAt, setLastSavedAt] = useState(Date.now());
   const [toast, setToast] = useState('');
 
-  // Menus & Modals
   const [menuOpen, setMenuOpen] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
-  const [showEditSalesman, setShowEditSalesman] = useState(false);
+  const [editingSalesman, setEditingSalesman] = useState(null);
   const [showAddSalesman, setShowAddSalesman] = useState(false);
-  const [showCustomDateModal, setShowCustomDateModal] = useState(false);
+  const [dateTargetSalesmanId, setDateTargetSalesmanId] = useState(null);
   const [editingCashRow, setEditingCashRow] = useState(null);
   const [editingKharcha, setEditingKharcha] = useState(null);
   const [showAddKharcha, setShowAddKharcha] = useState(false);
@@ -108,157 +123,286 @@ export default function App() {
     setTimeout(() => setToast(''), 3000);
   };
 
-  // Load today's ledger directly from Firestore on open
+  // Load ledgers for all salesmen on mount
   useEffect(() => {
-    loadLedgerByDate(todayKey());
-  }, []);
-
-  // Listen to all date-wise documents in Firestore hisaab_ledgers
-  useEffect(() => {
-    const q = query(collection(db, LEDGERS_COLLECTION), orderBy('dateKey', 'desc'));
-    const unsub = onSnapshot(
-      q,
+    salesmen.forEach((s) => loadSalesmanLedger(s));
+    const qSalesmen = query(collection(db, SALESMEN_COLLECTION), orderBy('sortOrder', 'asc'));
+    const unsubS = onSnapshot(
+      qSalesmen,
       (snapshot) => {
-        const list = snapshot.docs.map((d) => docToLedger(d.id, d.data()));
-        setHistoryList(list);
-        setLedger((current) => {
-          const remoteMatch = list.find((item) => item.dateKey === current.dateKey);
-          if (remoteMatch && remoteMatch.updatedAt > current.updatedAt) {
-            return remoteMatch;
-          }
-          return current;
-        });
+        const list = snapshot.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: data.id || d.id,
+              name: (data.name || d.id || '').trim(),
+              defaultJoinTime: data.defaultJoinTime || '09:30 AM',
+              activeDateKey: data.activeDateKey || todayKey(),
+              dayType: data.dayType === 'HALF' ? 'HALF' : 'FULL',
+              sortOrder: Number(data.sortOrder) || 0,
+              createdAt: Number(data.createdAt) || Date.now(),
+            };
+          })
+          .filter((s) => s.name);
+        if (list.length > 0) {
+          setSalesmen(list);
+          localStorage.setItem('mystyle_salesmen_v2', JSON.stringify(list));
+          list.forEach((s) => loadSalesmanLedger(s));
+        } else {
+          const def = createDefaultSalesman();
+          setDoc(doc(db, SALESMEN_COLLECTION, def.id), def, { merge: true }).catch(() => {});
+        }
         setIsSynced(true);
       },
-      () => {
-        setIsSynced(false);
-      }
+      () => setIsSynced(false)
     );
-    return () => unsub();
+
+    const qReports = query(collection(db, LEDGERS_COLLECTION), orderBy('dateKey', 'desc'));
+    const unsubR = onSnapshot(
+      qReports,
+      (snapshot) => {
+        const list = snapshot.docs.map((d) => ({
+          dateKey: d.data().dateKey || d.id,
+          displayDate: d.data().displayDate || formatDisplayDate(d.id),
+          salesmanName: d.data().salesmanName || 'HALEED',
+          totalCash: Number(d.data().totalCash) || 0,
+          totalKharcha: Number(d.data().totalKharcha) || 0,
+          balance: Number(d.data().balance) || 0,
+          imageBase64: d.data().imageBase64 || '',
+          updatedAt: Number(d.data().updatedAt) || Date.now(),
+        }));
+        setHistoryList(list);
+      },
+      () => setIsSynced(false)
+    );
+
+    const qEntries = query(collection(db, SALESMAN_LEDGERS_COLLECTION));
+    const unsubE = onSnapshot(qEntries, (snapshot) => {
+      const remoteEntries = snapshot.docs.map((d) => docToLedger(d.id, d.data()));
+      setLedgersBySalesman((prev) => {
+        const next = { ...prev };
+        let changed = false;
+        salesmen.forEach((s) => {
+          const key = makeEntryKey(s.activeDateKey, s.id);
+          const match = remoteEntries.find((e) => e.entryKey === key);
+          if (match && (!next[s.id] || match.updatedAt > (next[s.id].updatedAt || 0))) {
+            next[s.id] = match;
+            changed = true;
+          }
+        });
+        return changed ? next : prev;
+      });
+    });
+
+    return () => {
+      unsubS();
+      unsubR();
+      unsubE();
+    };
   }, []);
 
-  // Listen to saved salesmen in Firestore + localStorage fallback
-  useEffect(() => {
+  async function loadSalesmanLedger(salesman) {
+    const key = makeEntryKey(salesman.activeDateKey, salesman.id);
     try {
-      const cached = JSON.parse(localStorage.getItem('mystyle_salesmen') || '[]');
-      if (Array.isArray(cached) && cached.length > 0) setSalesmen(cached);
+      const cached = localStorage.getItem(`mystyle_entry_${key}`);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        setLedgersBySalesman((prev) => ({ ...prev, [salesman.id]: parsed }));
+      }
+      const ref = doc(db, SALESMAN_LEDGERS_COLLECTION, key);
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        const loaded = docToLedger(snap.id, snap.data());
+        setLedgersBySalesman((prev) => ({ ...prev, [salesman.id]: loaded }));
+        localStorage.setItem(`mystyle_entry_${key}`, JSON.stringify(loaded));
+      } else {
+        const fresh = createEmptyLedger(
+          salesman.activeDateKey,
+          salesman.id,
+          salesman.name,
+          salesman.defaultJoinTime,
+          salesman.dayType
+        );
+        setLedgersBySalesman((prev) => ({ ...prev, [salesman.id]: prev[salesman.id] || fresh }));
+      }
     } catch {
-      // Ignore cache parse error
+      setIsSynced(false);
     }
-    const q = query(collection(db, SALESMEN_COLLECTION), orderBy('createdAt', 'asc'));
-    const unsub = onSnapshot(q, (snapshot) => {
-      const list = snapshot.docs
-        .map((d) => ({
-          name: (d.data().name || d.id || '').trim(),
-          createdAt: d.data().createdAt || Date.now(),
-        }))
-        .filter((s) => s.name);
-      setSalesmen(list);
-      localStorage.setItem('mystyle_salesmen', JSON.stringify(list));
-    });
-    return () => unsub();
-  }, []);
+  }
+
+  function getOrderedActiveLedgers(customSalesmen = salesmen, customMap = ledgersBySalesman) {
+    return customSalesmen.map(
+      (s) =>
+        customMap[s.id] ||
+        createEmptyLedger(s.activeDateKey, s.id, s.name, s.defaultJoinTime, s.dayType)
+    );
+  }
+
+  const activeSalesman =
+    salesmen.find((s) => s.id === selectedSalesmanId) || salesmen[0] || createDefaultSalesman();
+  const activeLedger =
+    ledgersBySalesman[activeSalesman.id] ||
+    createEmptyLedger(
+      activeSalesman.activeDateKey,
+      activeSalesman.id,
+      activeSalesman.name,
+      activeSalesman.defaultJoinTime,
+      activeSalesman.dayType
+    );
+
+  async function persistSalesmanLedger(updated, customSalesmen = salesmen) {
+    const stamped = { ...updated, updatedAt: Date.now() };
+    const nextMap = { ...ledgersBySalesman, [stamped.salesmanId]: stamped };
+    setLedgersBySalesman(nextMap);
+    setLastSavedAt(stamped.updatedAt);
+    localStorage.setItem(`mystyle_entry_${stamped.entryKey}`, JSON.stringify(stamped));
+    try {
+      await setDoc(doc(db, SALESMAN_LEDGERS_COLLECTION, stamped.entryKey), ledgerToPayload(stamped), {
+        merge: true,
+      });
+      await saveCombinedReport(stamped.dateKey, getOrderedActiveLedgers(customSalesmen, nextMap));
+      setIsSynced(true);
+    } catch {
+      setIsSynced(false);
+    }
+  }
+
+  async function saveCombinedReport(dateKey, orderedLedgers, imageBase64 = '') {
+    const totals = orderedLedgers.reduce(
+      (acc, item) => {
+        const t = computeTotals(item);
+        acc.cash += t.totalCash;
+        acc.kharcha += t.totalKharcha;
+        return acc;
+      },
+      { cash: 0, kharcha: 0 }
+    );
+    const payload = {
+      dateKey,
+      displayDate: formatDisplayDate(dateKey),
+      salesmanName: orderedLedgers.map((l) => l.salesmanName).join(', '),
+      totalCash: totals.cash,
+      totalKharcha: totals.kharcha,
+      balance: totals.cash - totals.kharcha,
+      updatedAt: Date.now(),
+    };
+    if (imageBase64) payload.imageBase64 = imageBase64;
+    await setDoc(doc(db, LEDGERS_COLLECTION, dateKey), payload, { merge: true });
+  }
 
   async function handleAddSalesman(name) {
     const clean = name.trim();
     if (!clean) return;
-    const entry = { name: clean, createdAt: Date.now() };
-    setSalesmen((prev) => {
-      const next = [...prev.filter((s) => s.name.toLowerCase() !== clean.toLowerCase()), entry];
-      localStorage.setItem('mystyle_salesmen', JSON.stringify(next));
-      return next;
-    });
-    persistLedger({ ...ledger, salesmanName: clean });
+    const nextSort = Math.max(0, ...salesmen.map((s) => s.sortOrder || 0)) + 1;
+    const newSalesman = {
+      id: `salesman_${Date.now().toString(36)}`,
+      name: clean,
+      defaultJoinTime: '09:00 AM',
+      activeDateKey: activeSalesman.activeDateKey || todayKey(),
+      dayType: 'FULL',
+      sortOrder: nextSort,
+      createdAt: Date.now(),
+    };
+    const nextSalesmen = [...salesmen, newSalesman];
+    setSalesmen(nextSalesmen);
+    localStorage.setItem('mystyle_salesmen_v2', JSON.stringify(nextSalesmen));
+    setSelectedSalesmanId(newSalesman.id);
+
+    const freshLedger = createEmptyLedger(
+      newSalesman.activeDateKey,
+      newSalesman.id,
+      newSalesman.name,
+      newSalesman.defaultJoinTime,
+      'FULL'
+    );
+    await persistSalesmanLedger(freshLedger, nextSalesmen);
     try {
-      await setDoc(doc(db, SALESMEN_COLLECTION, clean), entry, { merge: true });
+      await setDoc(doc(db, SALESMEN_COLLECTION, newSalesman.id), newSalesman, { merge: true });
     } catch {
-      // Firestore offline cache will sync when online
+      setIsSynced(false);
     }
     showToast(`Added salesman: ${clean}`);
   }
 
-  async function handleDeleteSalesman(name) {
-    setSalesmen((prev) => {
-      const next = prev.filter((s) => s.name !== name);
-      localStorage.setItem('mystyle_salesmen', JSON.stringify(next));
-      return next;
-    });
-    try {
-      await deleteDoc(doc(db, SALESMEN_COLLECTION, name));
-    } catch {
-      // Firestore offline cache will sync when online
-    }
-    showToast(`Removed salesman: ${name}`);
+  async function handleDayTypeChange(salesmanId, dayType) {
+    const target = salesmen.find((s) => s.id === salesmanId);
+    if (!target || target.dayType === dayType) return;
+    const updatedSalesman = { ...target, dayType };
+    const nextSalesmen = salesmen.map((s) => (s.id === salesmanId ? updatedSalesman : s));
+    setSalesmen(nextSalesmen);
+    localStorage.setItem('mystyle_salesmen_v2', JSON.stringify(nextSalesmen));
+
+    const currentEntry =
+      ledgersBySalesman[salesmanId] ||
+      createEmptyLedger(
+        updatedSalesman.activeDateKey,
+        updatedSalesman.id,
+        updatedSalesman.name,
+        updatedSalesman.defaultJoinTime,
+        dayType
+      );
+    await persistSalesmanLedger({ ...currentEntry, dayType }, nextSalesmen);
+    setDoc(doc(db, SALESMEN_COLLECTION, updatedSalesman.id), updatedSalesman, { merge: true }).catch(
+      () => {}
+    );
   }
 
-  async function handleSelectCustomDate(newDateKey) {
-    if (!newDateKey || newDateKey === ledger.dateKey) return;
-    try {
-      const ref = doc(db, LEDGERS_COLLECTION, newDateKey);
-      const snap = await getDoc(ref);
-      if (snap.exists()) {
-        setLedger(docToLedger(snap.id, snap.data()));
-      } else {
-        await persistLedger({
-          ...ledger,
-          dateKey: newDateKey,
-          displayDate: formatDisplayDate(newDateKey),
-          imageBase64: '',
-        });
+  async function handleUpdateSingleSalesman(salesmanId, name, joinTime, newDateKey) {
+    const target = salesmen.find((s) => s.id === salesmanId);
+    if (!target) return;
+    const cleanName = name.trim() || target.name;
+    const cleanTime = joinTime.trim() || target.defaultJoinTime;
+    const updatedSalesman = {
+      ...target,
+      name: cleanName,
+      defaultJoinTime: cleanTime,
+      activeDateKey: newDateKey,
+    };
+    const nextSalesmen = salesmen.map((s) => (s.id === salesmanId ? updatedSalesman : s));
+    setSalesmen(nextSalesmen);
+    localStorage.setItem('mystyle_salesmen_v2', JSON.stringify(nextSalesmen));
+
+    const key = makeEntryKey(newDateKey, salesmanId);
+    let baseEntry = ledgersBySalesman[salesmanId];
+    if (newDateKey !== target.activeDateKey) {
+      try {
+        const snap = await getDoc(doc(db, SALESMAN_LEDGERS_COLLECTION, key));
+        if (snap.exists()) {
+          baseEntry = docToLedger(snap.id, snap.data());
+        }
+      } catch {
+        // Keep current entry
       }
-      setIsSynced(true);
-    } catch {
-      await persistLedger({
-        ...ledger,
-        dateKey: newDateKey,
-        displayDate: formatDisplayDate(newDateKey),
-        imageBase64: '',
-      });
     }
+    const nextEntry = {
+      ...(baseEntry ||
+        createEmptyLedger(newDateKey, salesmanId, cleanName, cleanTime, target.dayType)),
+      entryKey: key,
+      dateKey: newDateKey,
+      displayDate: formatDisplayDate(newDateKey),
+      salesmanName: cleanName,
+      joinTime: cleanTime,
+      dayType: target.dayType,
+    };
+    await persistSalesmanLedger(nextEntry, nextSalesmen);
+    setDoc(doc(db, SALESMEN_COLLECTION, updatedSalesman.id), updatedSalesman, { merge: true }).catch(
+      () => {}
+    );
   }
 
-  async function loadLedgerByDate(dateKey) {
-    try {
-      const ref = doc(db, LEDGERS_COLLECTION, dateKey);
-      const snap = await getDoc(ref);
-      if (snap.exists()) {
-        setLedger(docToLedger(snap.id, snap.data()));
-      } else {
-        const initial =
-          historyList.length === 0
-            ? createInitialSampleLedger(dateKey)
-            : createEmptyLedger(dateKey, ledger.salesmanName, ledger.joinTime);
-        setLedger(initial);
-        await setDoc(ref, ledgerToPayload(initial), { merge: true });
-      }
-      setIsSynced(true);
-    } catch {
-      setIsSynced(false);
+  async function handleDeleteSalesman(salesmanId) {
+    if (salesmen.length <= 1) {
+      showToast('At least 1 salesman box is required');
+      return;
     }
-  }
-
-  async function persistLedger(updated) {
-    const stamped = { ...updated, updatedAt: Date.now() };
-    setLedger(stamped);
-    setLastSavedAt(stamped.updatedAt);
-    try {
-      const ref = doc(db, LEDGERS_COLLECTION, stamped.dateKey);
-      await setDoc(ref, ledgerToPayload(stamped), { merge: true });
-      setIsSynced(true);
-    } catch {
-      setIsSynced(false);
+    const nextSalesmen = salesmen.filter((s) => s.id !== salesmanId);
+    setSalesmen(nextSalesmen);
+    localStorage.setItem('mystyle_salesmen_v2', JSON.stringify(nextSalesmen));
+    if (selectedSalesmanId === salesmanId) {
+      setSelectedSalesmanId(nextSalesmen[0].id);
     }
-  }
-
-  async function saveBase64ImageToFirestore(targetLedger) {
-    const base64 = renderFirestoreSafeBase64(targetLedger);
-    const updated = { ...targetLedger, imageBase64: base64, updatedAt: Date.now() };
-    const ref = doc(db, LEDGERS_COLLECTION, updated.dateKey);
-    await setDoc(ref, { ...ledgerToPayload(updated), imageBase64: base64 }, { merge: true });
-    if (updated.dateKey === ledger.dateKey) {
-      setLedger(updated);
-    }
-    return base64;
+    deleteDoc(doc(db, SALESMEN_COLLECTION, salesmanId)).catch(() => {});
+    showToast('Salesman removed');
   }
 
   function blobToBase64(blob) {
@@ -273,10 +417,11 @@ export default function App() {
     });
   }
 
-  async function handleDownloadPng(targetLedger = ledger) {
+  async function handleDownloadPng(dateKey = activeLedger.dateKey, customLedgers = null) {
     try {
-      const blob = await renderLedgerPngBlob(targetLedger);
-      const fileName = `MyStyle_Hisaab_${targetLedger.dateKey}.png`;
+      const ordered = customLedgers || getOrderedActiveLedgers();
+      const blob = await renderLedgerPngBlob(dateKey, ordered);
+      const fileName = `MyStyle_Hisaab_${dateKey}.png`;
 
       if (Capacitor.isNativePlatform()) {
         const fullBase64 = await blobToBase64(blob);
@@ -297,17 +442,19 @@ export default function App() {
         URL.revokeObjectURL(url);
       }
 
-      await saveBase64ImageToFirestore(targetLedger);
+      const base64 = renderFirestoreSafeBase64(dateKey, ordered);
+      await saveCombinedReport(dateKey, ordered, base64);
       showToast('Downloaded PNG & saved Base64 to Firestore');
     } catch {
       showToast('Could not save image. Please try again.');
     }
   }
 
-  async function handleShareImage(targetLedger = ledger) {
+  async function handleShareImage(dateKey = activeLedger.dateKey, customLedgers = null) {
     try {
-      const blob = await renderLedgerPngBlob(targetLedger);
-      const fileName = `MyStyle_Hisaab_${targetLedger.dateKey}.png`;
+      const ordered = customLedgers || getOrderedActiveLedgers();
+      const blob = await renderLedgerPngBlob(dateKey, ordered);
+      const fileName = `MyStyle_Hisaab_${dateKey}.png`;
 
       if (Capacitor.isNativePlatform()) {
         const fullBase64 = await blobToBase64(blob);
@@ -339,7 +486,8 @@ export default function App() {
         }
       }
 
-      await saveBase64ImageToFirestore(targetLedger);
+      const base64 = renderFirestoreSafeBase64(dateKey, ordered);
+      await saveCombinedReport(dateKey, ordered, base64);
       showToast('Shared image & saved Base64 PNG to Firestore');
     } catch {
       showToast('Could not share image. Please try again.');
@@ -350,16 +498,13 @@ export default function App() {
     e.stopPropagation();
     try {
       await deleteDoc(doc(db, LEDGERS_COLLECTION, dateKey));
-      if (ledger.dateKey === dateKey) {
-        loadLedgerByDate(todayKey());
-      }
       showToast(`Deleted ${dateKey}`);
     } catch {
       showToast('Could not delete record.');
     }
   }
 
-  const { totalCash, totalKharcha, balance } = computeTotals(ledger);
+  const { totalCash, totalKharcha, balance } = computeTotals(activeLedger);
 
   return (
     <div className="app-viewport">
@@ -369,7 +514,7 @@ export default function App() {
           <div className="brand-logo-outer">
             <div className="brand-logo-inner">
               <span className="brand-logo-title">my style</span>
-              <span className="brand-logo-sub">MULTI BRAND FOOTWEAR</span>
+              <span className="brand-logo-sub">FOOTWEAR</span>
             </div>
           </div>
 
@@ -409,10 +554,10 @@ export default function App() {
                   className="dropdown-item"
                   onClick={() => {
                     setMenuOpen(false);
-                    loadLedgerByDate(todayKey());
+                    setDateTargetSalesmanId('__ALL__');
                   }}
                 >
-                  Today&apos;s Ledger
+                  Switch Date
                 </button>
                 <button
                   className="dropdown-item gold"
@@ -427,13 +572,19 @@ export default function App() {
                   className="dropdown-item danger"
                   onClick={() => {
                     setMenuOpen(false);
-                    persistLedger(
-                      createEmptyLedger(ledger.dateKey, ledger.salesmanName, ledger.joinTime)
+                    persistSalesmanLedger(
+                      createEmptyLedger(
+                        activeLedger.dateKey,
+                        activeLedger.salesmanId,
+                        activeLedger.salesmanName,
+                        activeLedger.joinTime,
+                        activeLedger.dayType
+                      )
                     );
-                    showToast(`Reset ${ledger.displayDate}`);
+                    showToast(`Reset ${activeLedger.salesmanName}`);
                   }}
                 >
-                  Reset Current Day Counts
+                  Reset Selected Salesman
                 </button>
               </div>
             )}
@@ -452,74 +603,93 @@ export default function App() {
           </div>
         </section>
 
-        {/* 3. SALESMAN CARD */}
-        <section className="luxury-card salesman-card">
-          <div className="salesman-main-row">
-            <div className="avatar-circle">
-              <User size={24} />
-            </div>
-            <div className="salesman-info">
-              <div className="salesman-label">Salesman</div>
-              <div className="salesman-name">{ledger.salesmanName}</div>
-            </div>
-            <div className="salesman-meta">
-              <div className="meta-item">
-                <Clock size={14} className="meta-icon" />
-                <div>
-                  <div className="meta-lbl">Join Time</div>
-                  <div className="meta-val">{ledger.joinTime}</div>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="meta-item date-trigger-btn"
-                onClick={() => setShowCustomDateModal(true)}
+        {/* 3. ALL SALESMAN BOXES STACKED ONE BELOW ANOTHER */}
+        <section className="salesman-stack">
+          {salesmen.map((s) => {
+            const isSelected = s.id === activeSalesman.id;
+            const isHalf = s.dayType === 'HALF';
+            return (
+              <div
+                key={s.id}
+                className={`luxury-card salesman-card ${isSelected ? 'selected' : ''}`}
+                onClick={() => setSelectedSalesmanId(s.id)}
               >
-                <Calendar size={14} className="meta-icon" />
-                <div>
-                  <div className="meta-lbl">Date</div>
-                  <div className="meta-val" style={{ color: '#F3D078' }}>
-                    {ledger.displayDate}
+                <div className="salesman-main-row">
+                  <div className="avatar-circle">
+                    <User size={24} />
+                  </div>
+                  <div className="salesman-info">
+                    <div className="salesman-label">Salesman</div>
+                    <div className="salesman-name">{s.name}</div>
+                  </div>
+                  <div className="salesman-meta">
+                    <div className="meta-item">
+                      <Clock size={14} className="meta-icon" />
+                      <div>
+                        <div className="meta-lbl">Join Time</div>
+                        <div className="meta-val">{s.defaultJoinTime}</div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="meta-item date-trigger-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDateTargetSalesmanId(s.id);
+                      }}
+                    >
+                      <Calendar size={14} className="meta-icon" />
+                      <div>
+                        <div className="meta-lbl">Date</div>
+                        <div className="meta-val">{formatDisplayDate(s.activeDateKey)}</div>
+                      </div>
+                    </button>
+                  </div>
+                  <button
+                    className="edit-pill-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setEditingSalesman(s);
+                    }}
+                  >
+                    <Edit3 size={14} />
+                    Edit
+                  </button>
+                </div>
+
+                <div className="day-toggle-row" onClick={(e) => e.stopPropagation()}>
+                  <div className="day-toggle-capsule">
+                    <button
+                      type="button"
+                      className={`day-toggle-pill ${isHalf ? 'active' : ''}`}
+                      onClick={() => handleDayTypeChange(s.id, 'HALF')}
+                    >
+                      Half Day
+                    </button>
+                    <button
+                      type="button"
+                      className={`day-toggle-pill ${!isHalf ? 'active' : ''}`}
+                      onClick={() => handleDayTypeChange(s.id, 'FULL')}
+                    >
+                      Full Day
+                    </button>
                   </div>
                 </div>
-              </button>
-            </div>
-            <button className="edit-pill-btn" onClick={() => setShowEditSalesman(true)}>
-              <Edit3 size={14} />
-              Edit
-            </button>
-          </div>
-
-          <div className="salesman-chip-strip">
-            <button className="chip-btn" onClick={() => setShowAddSalesman(true)}>
-              + Add Salesman
-            </button>
-            {salesmen.map((item) => {
-              const active = ledger.salesmanName.toLowerCase() === item.name.toLowerCase();
-              return (
-                <div key={item.name} className={`salesman-chip ${active ? 'active' : ''}`}>
-                  <button
-                    className="salesman-chip-select"
-                    onClick={() => persistLedger({ ...ledger, salesmanName: item.name })}
-                  >
-                    {item.name}
-                  </button>
-                  <button
-                    className="salesman-chip-del"
-                    onClick={() => handleDeleteSalesman(item.name)}
-                    aria-label={`Delete ${item.name}`}
-                  >
-                    <X size={12} />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+              </div>
+            );
+          })}
         </section>
+
+        {/* + Add Salesman button below all salesman boxes */}
+        <div className="add-salesman-row">
+          <button className="add-salesman-btn" onClick={() => setShowAddSalesman(true)}>
+            <Plus size={16} />
+            Add Salesman
+          </button>
+        </div>
 
         {/* 4 & 5. CASH COUNT & AAJ KA KHARCHA */}
         <section className="ledger-grid">
-          {/* Left: Cash Count */}
           <div className="luxury-card ledger-col-card">
             <div>
               <div className="card-header">
@@ -530,7 +700,7 @@ export default function App() {
               </div>
 
               {CASH_ROWS.map((row) => {
-                const rawVal = Number(ledger[row.key]) || 0;
+                const rawVal = Number(activeLedger[row.key]) || 0;
                 const totalVal = rawVal * row.unit;
                 return (
                   <button
@@ -564,7 +734,6 @@ export default function App() {
             </div>
           </div>
 
-          {/* Right: Aaj Ka Kharcha */}
           <div className="luxury-card ledger-col-card">
             <div>
               <div className="card-header">
@@ -578,7 +747,7 @@ export default function App() {
                 <span className="kharcha-tamil-lbl">( செலவு )</span>
               </div>
 
-              {(ledger.kharchaItems || []).map((item) => (
+              {(activeLedger.kharchaItems || []).map((item) => (
                 <button
                   key={item.id}
                   className="kharcha-row"
@@ -606,7 +775,7 @@ export default function App() {
           </div>
         </section>
 
-        {/* 6. SUMMARY CARD */}
+        {/* 6. SUMMARY CARD (Visible in App Only) */}
         <section className="luxury-card summary-card">
           <div className="summary-header">
             <div className="summary-title-group">
@@ -662,11 +831,11 @@ export default function App() {
         {/* 7 & 9. SHARE, DOWNLOAD & FOOTER */}
         <section className="bottom-actions">
           <div className="action-btn-row">
-            <button className="primary-gold-btn" onClick={() => handleShareImage(ledger)}>
+            <button className="primary-gold-btn" onClick={() => handleShareImage()}>
               <Share2 size={17} />
               Share Image
             </button>
-            <button className="outlined-gold-btn" onClick={() => handleDownloadPng(ledger)}>
+            <button className="outlined-gold-btn" onClick={() => handleDownloadPng()}>
               <Download size={17} />
               Download PNG
             </button>
@@ -707,43 +876,40 @@ export default function App() {
       )}
 
       {/* Custom Date Modal */}
-      {showCustomDateModal && (
+      {dateTargetSalesmanId && (
         <CustomDateModal
-          initialDateKey={ledger.dateKey}
-          onClose={() => setShowCustomDateModal(false)}
+          initialDateKey={activeLedger.dateKey}
+          onClose={() => setDateTargetSalesmanId(null)}
           onSelect={(newDateKey) => {
-            handleSelectCustomDate(newDateKey);
-            setShowCustomDateModal(false);
+            if (dateTargetSalesmanId === '__ALL__') {
+              const updatedList = salesmen.map((s) => ({ ...s, activeDateKey: newDateKey }));
+              setSalesmen(updatedList);
+              localStorage.setItem('mystyle_salesmen_v2', JSON.stringify(updatedList));
+              updatedList.forEach((s) => loadSalesmanLedger(s));
+            } else {
+              const s = salesmen.find((it) => it.id === dateTargetSalesmanId);
+              if (s) {
+                handleUpdateSingleSalesman(s.id, s.name, s.defaultJoinTime, newDateKey);
+              }
+            }
+            setDateTargetSalesmanId(null);
           }}
         />
       )}
 
       {/* Edit Salesman & Date Modal */}
-      {showEditSalesman && (
+      {editingSalesman && (
         <EditSalesmanModal
-          ledger={ledger}
-          onClose={() => setShowEditSalesman(false)}
-          onSave={async (name, joinTime, newDateKey) => {
-            setShowEditSalesman(false);
-            if (newDateKey !== ledger.dateKey) {
-              const ref = doc(db, LEDGERS_COLLECTION, newDateKey);
-              const snap = await getDoc(ref);
-              const base = snap.exists()
-                ? docToLedger(snap.id, snap.data())
-                : { ...ledger, dateKey: newDateKey, imageBase64: '' };
-              await persistLedger({
-                ...base,
-                salesmanName: name || 'Salesman Name',
-                joinTime: joinTime || '09:30 AM',
-                displayDate: formatDisplayDate(newDateKey),
-              });
-            } else {
-              await persistLedger({
-                ...ledger,
-                salesmanName: name || 'Salesman Name',
-                joinTime: joinTime || '09:30 AM',
-              });
-            }
+          salesman={editingSalesman}
+          canDelete={salesmen.length > 1}
+          onDelete={() => {
+            handleDeleteSalesman(editingSalesman.id);
+            setEditingSalesman(null);
+          }}
+          onClose={() => setEditingSalesman(null)}
+          onSave={(name, joinTime, newDateKey) => {
+            handleUpdateSingleSalesman(editingSalesman.id, name, joinTime, newDateKey);
+            setEditingSalesman(null);
           }}
         />
       )}
@@ -752,10 +918,10 @@ export default function App() {
       {editingCashRow && (
         <EditCashModal
           row={editingCashRow}
-          initialValue={Number(ledger[editingCashRow.key]) || 0}
+          initialValue={Number(activeLedger[editingCashRow.key]) || 0}
           onClose={() => setEditingCashRow(null)}
           onSave={(val) => {
-            persistLedger({ ...ledger, [editingCashRow.key]: val });
+            persistSalesmanLedger({ ...activeLedger, [editingCashRow.key]: val });
             setEditingCashRow(null);
           }}
         />
@@ -771,22 +937,24 @@ export default function App() {
           }}
           onSave={(title, amount, iconType) => {
             const items = editingKharcha
-              ? ledger.kharchaItems.map((it) =>
+              ? activeLedger.kharchaItems.map((it) =>
                   it.id === editingKharcha.id ? { ...it, title, amount, iconType } : it
                 )
               : [
-                  ...(ledger.kharchaItems || []),
+                  ...(activeLedger.kharchaItems || []),
                   { id: String(Date.now()), title, amount, iconType },
                 ];
-            persistLedger({ ...ledger, kharchaItems: items });
+            persistSalesmanLedger({ ...activeLedger, kharchaItems: items });
             setShowAddKharcha(false);
             setEditingKharcha(null);
           }}
           onDelete={
             editingKharcha
               ? () => {
-                  const items = ledger.kharchaItems.filter((it) => it.id !== editingKharcha.id);
-                  persistLedger({ ...ledger, kharchaItems: items });
+                  const items = activeLedger.kharchaItems.filter(
+                    (it) => it.id !== editingKharcha.id
+                  );
+                  persistSalesmanLedger({ ...activeLedger, kharchaItems: items });
                   setEditingKharcha(null);
                 }
               : null
@@ -794,7 +962,7 @@ export default function App() {
         />
       )}
 
-      {/* Notifications / Firebase Sync Modal */}
+      {/* Notifications Modal */}
       {showNotifications && (
         <div className="modal-backdrop" onClick={() => setShowNotifications(false)}>
           <div className="modal-box" onClick={(e) => e.stopPropagation()}>
@@ -809,7 +977,8 @@ export default function App() {
                 {isSynced ? 'Firestore Connected & Auto-Saved' : 'Offline Cache Active'}
               </div>
               <div style={{ fontSize: 12, color: '#B3AA99', marginTop: 4 }}>
-                Date Key: {ledger.dateKey} • {new Date(lastSavedAt).toLocaleTimeString()}
+                {activeLedger.salesmanName} • {activeLedger.dateKey} •{' '}
+                {new Date(lastSavedAt).toLocaleTimeString()}
               </div>
             </div>
             <div className="luxury-card" style={{ padding: 12, fontSize: 13 }}>
@@ -847,10 +1016,9 @@ export default function App() {
             )}
 
             {historyList.map((item) => {
-              const totals = computeTotals(item);
               const thumbSrc = item.imageBase64
                 ? base64ToDataUri(item.imageBase64)
-                : base64ToDataUri(renderFirestoreSafeBase64(item));
+                : base64ToDataUri(renderFirestoreSafeBase64(item.dateKey, getOrderedActiveLedgers()));
               return (
                 <div
                   key={item.dateKey}
@@ -880,10 +1048,10 @@ export default function App() {
                     </div>
                     <div style={{ fontSize: 13, margin: '4px 0' }}>{item.salesmanName}</div>
                     <div style={{ display: 'flex', gap: 12, fontSize: 12.5, fontWeight: 700 }}>
-                      <span style={{ color: '#5AD068' }}>₹{totals.totalCash}</span>
-                      <span style={{ color: '#FF5252' }}>-{totals.totalKharcha}</span>
-                      <span style={{ color: totals.balance >= 0 ? '#F3D078' : '#E68A3E' }}>
-                        Bal {totals.balance}
+                      <span style={{ color: '#5AD068' }}>₹{item.totalCash}</span>
+                      <span style={{ color: '#FF5252' }}>-{item.totalKharcha}</span>
+                      <span style={{ color: item.balance >= 0 ? '#F3D078' : '#E68A3E' }}>
+                        Bal {item.balance}
                       </span>
                     </div>
                     <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
@@ -891,7 +1059,9 @@ export default function App() {
                         className="chip-btn"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setLedger(item);
+                          const nextSalesmen = salesmen.map((s) => ({ ...s, activeDateKey: item.dateKey }));
+                          setSalesmen(nextSalesmen);
+                          nextSalesmen.forEach((s) => loadSalesmanLedger(s));
                           setShowHistory(false);
                         }}
                       >
@@ -930,7 +1100,9 @@ export default function App() {
               src={
                 viewingHistoryItem.imageBase64
                   ? base64ToDataUri(viewingHistoryItem.imageBase64)
-                  : base64ToDataUri(renderFirestoreSafeBase64(viewingHistoryItem))
+                  : base64ToDataUri(
+                      renderFirestoreSafeBase64(viewingHistoryItem.dateKey, getOrderedActiveLedgers())
+                    )
               }
               alt={`Hisaab ${viewingHistoryItem.displayDate}`}
               style={{ width: '100%', borderRadius: 14, border: '1px solid #8E6E2E' }}
@@ -938,14 +1110,14 @@ export default function App() {
             <div className="action-btn-row">
               <button
                 className="primary-gold-btn"
-                onClick={() => handleShareImage(viewingHistoryItem)}
+                onClick={() => handleShareImage(viewingHistoryItem.dateKey)}
               >
                 <Share2 size={16} />
                 Share
               </button>
               <button
                 className="outlined-gold-btn"
-                onClick={() => handleDownloadPng(viewingHistoryItem)}
+                onClick={() => handleDownloadPng(viewingHistoryItem.dateKey)}
               >
                 <Download size={16} />
                 Download
@@ -1020,10 +1192,7 @@ function CustomDateModal({ initialDateKey, onClose, onSelect }) {
           <button className="outlined-gold-btn" onClick={onClose}>
             Cancel
           </button>
-          <button
-            className="primary-gold-btn"
-            onClick={() => dateKey && onSelect(dateKey)}
-          >
+          <button className="primary-gold-btn" onClick={() => dateKey && onSelect(dateKey)}>
             Apply Date
           </button>
         </div>
@@ -1032,17 +1201,17 @@ function CustomDateModal({ initialDateKey, onClose, onSelect }) {
   );
 }
 
-function EditSalesmanModal({ ledger, onClose, onSave }) {
-  const [name, setName] = useState(ledger.salesmanName);
-  const [joinTime, setJoinTime] = useState(ledger.joinTime);
-  const [dateKey, setDateKey] = useState(ledger.dateKey);
+function EditSalesmanModal({ salesman, canDelete, onDelete, onClose, onSave }) {
+  const [name, setName] = useState(salesman.name);
+  const [joinTime, setJoinTime] = useState(salesman.defaultJoinTime);
+  const [dateKey, setDateKey] = useState(salesman.activeDateKey);
   const presets = ['09:00 AM', '09:30 AM', '10:00 AM', '10:30 AM', '11:00 AM'];
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-box" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h3 className="modal-title">Edit Salesman &amp; Date</h3>
+          <h3 className="modal-title">Edit {salesman.name}</h3>
           <button className="close-btn" onClick={onClose}>
             <X size={20} />
           </button>
@@ -1083,6 +1252,16 @@ function EditSalesmanModal({ ledger, onClose, onSave }) {
             onChange={(e) => setDateKey(e.target.value)}
           />
         </div>
+        {canDelete && (
+          <button
+            className="outlined-gold-btn"
+            style={{ borderColor: '#E55D54', color: '#FF5252' }}
+            onClick={onDelete}
+          >
+            <Trash2 size={16} />
+            Remove Salesman
+          </button>
+        )}
         <div className="modal-actions">
           <button className="outlined-gold-btn" onClick={onClose}>
             Cancel

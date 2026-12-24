@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.DailyLedger
+import com.example.data.DailyReportEntity
+import com.example.data.DayType
 import com.example.data.FirestoreLedgerDataSource
 import com.example.data.KharchaIconType
 import com.example.data.KharchaItem
@@ -21,7 +23,6 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.io.File
 import java.util.UUID
 
 enum class CashRowType(val label: String, val unitValue: Int, val isCountBased: Boolean) {
@@ -36,14 +37,47 @@ enum class CashRowType(val label: String, val unitValue: Int, val isCountBased: 
 }
 
 data class LedgerUiState(
-    val currentLedger: DailyLedger = DailyLedger.createInitialSampleLedger(),
+    val salesmen: List<SalesmanEntity> = emptyList(),
+    val selectedSalesmanId: String = DailyLedger.DEFAULT_SALESMAN_ID,
+    val ledgersBySalesman: Map<String, DailyLedger> = emptyMap(),
     val isSummaryVisible: Boolean = true,
     val isLoaded: Boolean = false,
     val isExporting: Boolean = false,
     val isFirebaseSynced: Boolean = true,
     val lastSavedTimestamp: Long = System.currentTimeMillis(),
     val toastMessage: String? = null
-)
+) {
+    val activeSalesman: SalesmanEntity?
+        get() = salesmen.firstOrNull { it.id == selectedSalesmanId } ?: salesmen.firstOrNull()
+
+    val currentLedger: DailyLedger
+        get() {
+            val active = activeSalesman
+            if (active != null) {
+                return ledgersBySalesman[active.id]
+                    ?: DailyLedger.createEmptyLedger(
+                        dateKey = active.activeDateKey,
+                        salesmanId = active.id,
+                        salesmanName = active.name,
+                        joinTime = active.defaultJoinTime,
+                        dayType = active.resolvedDayType
+                    )
+            }
+            return DailyLedger.createEmptyLedger(DailyLedger.todayKey())
+        }
+
+    val orderedActiveLedgers: List<DailyLedger>
+        get() = salesmen.map { salesman ->
+            ledgersBySalesman[salesman.id]
+                ?: DailyLedger.createEmptyLedger(
+                    dateKey = salesman.activeDateKey,
+                    salesmanId = salesman.id,
+                    salesmanName = salesman.name,
+                    joinTime = salesman.defaultJoinTime,
+                    dayType = salesman.resolvedDayType
+                )
+        }
+}
 
 class LedgerViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -53,20 +87,14 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         context = application,
         dao = database.ledgerDao(),
         salesmanDao = database.salesmanDao(),
+        reportDao = database.dailyReportDao(),
         firestoreDataSource = FirestoreLedgerDataSource(application)
     )
 
     private val _uiState = MutableStateFlow(LedgerUiState())
     val uiState: StateFlow<LedgerUiState> = _uiState.asStateFlow()
 
-    val historyLedgers: StateFlow<List<DailyLedger>> = repository.observeAllLedgers()
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList()
-        )
-
-    val salesmen: StateFlow<List<SalesmanEntity>> = repository.observeAllSalesmen()
+    val historyReports: StateFlow<List<DailyReportEntity>> = repository.observeAllReports()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -76,41 +104,115 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     private var saveJob: Job? = null
 
     init {
-        loadLedgerForDate(DailyLedger.todayKey())
-        observeRemoteChanges()
-        observeRemoteSalesmen()
+        initializeAllSalesmen()
+        observeRemoteData()
         syncPendingNow()
     }
 
-    private fun observeRemoteSalesmen() {
+    private fun initializeAllSalesmen() {
+        viewModelScope.launch {
+            val list = repository.ensureDefaultSalesman()
+            val map = linkedMapOf<String, DailyLedger>()
+            var allSynced = true
+            for (s in list) {
+                val (ledger, synced) = repository.getOrCreateSalesmanLedger(s)
+                map[s.id] = ledger
+                if (!synced) allSynced = false
+            }
+            val firstId = list.first().id
+            _uiState.update {
+                it.copy(
+                    salesmen = list,
+                    selectedSalesmanId = firstId,
+                    ledgersBySalesman = map,
+                    isLoaded = true,
+                    isFirebaseSynced = allSynced,
+                    lastSavedTimestamp = System.currentTimeMillis()
+                )
+            }
+            repository.saveCombinedReport(
+                dateKey = list.first().activeDateKey,
+                salesmanLedgers = list.mapNotNull { map[it.id] },
+                generateLocalSnapshot = true
+            )
+        }
+    }
+
+    private fun observeRemoteData() {
         viewModelScope.launch {
             repository.observeRemoteSalesmen()
-                .catch { /* Keep local salesmen working offline */ }
+                .catch { /* Keep local cache working offline */ }
                 .collect { remoteList ->
-                    repository.mergeRemoteSalesmen(remoteList)
+                    if (remoteList.isNotEmpty()) {
+                        repository.mergeRemoteSalesmen(remoteList)
+                        refreshSalesmenFromLocal()
+                    }
+                }
+        }
+        viewModelScope.launch {
+            repository.observeRemoteSalesmanLedgers()
+                .catch { /* Keep local cache working offline */ }
+                .collect { remoteLedgers ->
+                    repository.mergeRemoteLedgers(remoteLedgers)
+                    val currentSalesmen = _uiState.value.salesmen
+                    if (currentSalesmen.isNotEmpty()) {
+                        val updatedMap = _uiState.value.ledgersBySalesman.toMutableMap()
+                        var changed = false
+                        for (s in currentSalesmen) {
+                            val expectedKey = DailyLedger.makeEntryKey(s.activeDateKey, s.id)
+                            val remoteMatch = remoteLedgers.firstOrNull { it.entryKey == expectedKey }
+                            val currentLocal = updatedMap[s.id]
+                            if (remoteMatch != null && (currentLocal == null || remoteMatch.updatedAt > currentLocal.updatedAt)) {
+                                updatedMap[s.id] = remoteMatch
+                                changed = true
+                            }
+                        }
+                        if (changed) {
+                            _uiState.update {
+                                it.copy(
+                                    ledgersBySalesman = updatedMap,
+                                    isFirebaseSynced = true
+                                )
+                            }
+                        }
+                    }
+                }
+        }
+        viewModelScope.launch {
+            repository.observeRemoteReports()
+                .catch { /* Keep local cache working offline */ }
+                .collect { remoteReports ->
+                    repository.mergeRemoteReports(remoteReports)
                 }
         }
     }
 
-    private fun observeRemoteChanges() {
-        viewModelScope.launch {
-            repository.observeRemoteLedgers()
-                .catch { /* Keep local cache working seamlessly */ }
-                .collect { remoteList ->
-                    repository.mergeRemoteLedgers(remoteList)
-                    val activeKey = _uiState.value.currentLedger.dateKey
-                    val matching = remoteList.firstOrNull { it.dateKey == activeKey }
-                    if (matching != null && matching.updatedAt > _uiState.value.currentLedger.updatedAt) {
-                        val snapshotPath = ensureSnapshotExists(matching)
-                        _uiState.update {
-                            it.copy(
-                                currentLedger = matching.copy(snapshotPath = snapshotPath),
-                                isFirebaseSynced = true,
-                                lastSavedTimestamp = matching.updatedAt
-                            )
-                        }
-                    }
-                }
+    private suspend fun refreshSalesmenFromLocal() {
+        val list = repository.ensureDefaultSalesman()
+        val existingMap = _uiState.value.ledgersBySalesman
+        val nextMap = linkedMapOf<String, DailyLedger>()
+        for (s in list) {
+            val existing = existingMap[s.id]
+            if (existing != null && existing.dateKey == s.activeDateKey) {
+                nextMap[s.id] = existing.copy(
+                    salesmanName = s.name,
+                    joinTime = s.defaultJoinTime,
+                    dayType = s.resolvedDayType
+                )
+            } else {
+                val (loaded, _) = repository.getOrCreateSalesmanLedger(s)
+                nextMap[s.id] = loaded
+            }
+        }
+        val activeId = _uiState.value.selectedSalesmanId
+            .takeIf { id -> list.any { it.id == id } }
+            ?: list.first().id
+        _uiState.update {
+            it.copy(
+                salesmen = list,
+                selectedSalesmanId = activeId,
+                ledgersBySalesman = nextMap
+            )
         }
     }
 
@@ -121,109 +223,203 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun loadLedgerForDate(dateKey: String) {
-        viewModelScope.launch {
-            val (ledger, synced) = repository.getOrCreateLedger(dateKey)
-            val snapshotPath = ensureSnapshotExists(ledger)
-            val ready = if (snapshotPath != ledger.snapshotPath) {
-                ledger.copy(snapshotPath = snapshotPath).also {
-                    repository.saveLedger(it, snapshotPath)
+    fun selectSalesman(salesmanId: String) {
+        val target = _uiState.value.salesmen.firstOrNull { it.id == salesmanId } ?: return
+        _uiState.update { it.copy(selectedSalesmanId = target.id) }
+        if (!_uiState.value.ledgersBySalesman.containsKey(target.id)) {
+            viewModelScope.launch {
+                val (ledger, _) = repository.getOrCreateSalesmanLedger(target)
+                _uiState.update { state ->
+                    state.copy(ledgersBySalesman = state.ledgersBySalesman + (target.id to ledger))
                 }
-            } else {
-                ledger
-            }
-            _uiState.update {
-                it.copy(
-                    currentLedger = ready,
-                    isLoaded = true,
-                    isFirebaseSynced = synced,
-                    lastSavedTimestamp = ready.updatedAt
-                )
             }
         }
-    }
-
-    fun toggleSummaryVisibility() {
-        _uiState.update { it.copy(isSummaryVisible = !it.isSummaryVisible) }
     }
 
     fun addSalesman(name: String) {
         val clean = name.trim()
         if (clean.isEmpty()) return
         viewModelScope.launch {
-            repository.addSalesman(clean)
-            val current = _uiState.value.currentLedger
-            persistImmediately(current.copy(salesmanName = clean))
-            showMessage("Added salesman: $clean")
-        }
-    }
+            val activeDate = _uiState.value.activeSalesman?.activeDateKey ?: DailyLedger.todayKey()
+            val added = repository.addSalesman(
+                name = clean,
+                joinTime = "09:00 AM",
+                dateKey = activeDate
+            ) ?: return@launch
 
-    fun selectSalesman(name: String) {
-        val clean = name.trim()
-        if (clean.isEmpty()) return
-        val current = _uiState.value.currentLedger
-        if (current.salesmanName != clean) {
-            persistImmediately(current.copy(salesmanName = clean))
-        }
-    }
+            val emptyLedger = DailyLedger.createEmptyLedger(
+                dateKey = added.activeDateKey,
+                salesmanId = added.id,
+                salesmanName = added.name,
+                joinTime = added.defaultJoinTime,
+                dayType = DayType.FULL
+            )
 
-    fun deleteSalesman(name: String) {
-        viewModelScope.launch {
-            repository.deleteSalesman(name)
-            showMessage("Removed salesman: $name")
-        }
-    }
-
-    fun selectCustomDate(newDateKey: String) {
-        val current = _uiState.value.currentLedger
-        if (newDateKey == current.dateKey) return
-        viewModelScope.launch {
-            val existing = repository.findExistingLedger(newDateKey)
-            val target = if (existing != null) {
-                existing
-            } else {
-                current.copy(
-                    dateKey = newDateKey,
-                    displayDate = DailyLedger.formatDisplayDate(newDateKey),
-                    snapshotPath = "",
-                    imageBase64 = ""
+            _uiState.update { state ->
+                val updatedList = state.salesmen + added
+                val updatedMap = state.ledgersBySalesman + (added.id to emptyLedger)
+                state.copy(
+                    salesmen = updatedList,
+                    selectedSalesmanId = added.id,
+                    ledgersBySalesman = updatedMap,
+                    lastSavedTimestamp = System.currentTimeMillis()
                 )
             }
-            persistImmediately(target)
+            saveCombinedReportSnapshot()
+            showMessage("Added salesman: ${added.name}")
         }
     }
 
-    fun updateSalesmanDetails(
-        salesmanName: String,
-        joinTime: String,
+    fun updateSalesmanDayType(salesmanId: String, dayType: DayType) {
+        val salesman = _uiState.value.salesmen.firstOrNull { it.id == salesmanId } ?: return
+        if (salesman.resolvedDayType == dayType) return
+
+        val updatedSalesman = salesman.copy(dayType = dayType.key)
+        val currentEntry = _uiState.value.ledgersBySalesman[salesmanId]
+            ?: DailyLedger.createEmptyLedger(
+                dateKey = updatedSalesman.activeDateKey,
+                salesmanId = updatedSalesman.id,
+                salesmanName = updatedSalesman.name,
+                joinTime = updatedSalesman.defaultJoinTime,
+                dayType = dayType
+            )
+        val updatedEntry = currentEntry.copy(
+            dayType = dayType,
+            updatedAt = System.currentTimeMillis()
+        )
+
+        _uiState.update { state ->
+            state.copy(
+                salesmen = state.salesmen.map { if (it.id == salesmanId) updatedSalesman else it },
+                ledgersBySalesman = state.ledgersBySalesman + (salesmanId to updatedEntry),
+                lastSavedTimestamp = updatedEntry.updatedAt
+            )
+        }
+
+        viewModelScope.launch {
+            val sOk = repository.saveSalesman(updatedSalesman)
+            val lOk = repository.saveSalesmanLedger(updatedEntry)
+            saveCombinedReportSnapshot()
+            _uiState.update { it.copy(isFirebaseSynced = sOk && lOk) }
+        }
+    }
+
+    fun updateSingleSalesman(
+        salesmanId: String,
+        newName: String,
+        newJoinTime: String,
         newDateKey: String
     ) {
-        val current = _uiState.value.currentLedger
-        val cleanName = salesmanName.trim().ifEmpty { "Salesman Name" }
-        val cleanTime = joinTime.trim().ifEmpty { "09:30 AM" }
+        val existingSalesman = _uiState.value.salesmen.firstOrNull { it.id == salesmanId } ?: return
+        val cleanName = newName.trim().ifEmpty { existingSalesman.name }
+        val cleanTime = newJoinTime.trim().ifEmpty { existingSalesman.defaultJoinTime }
+        val updatedSalesman = existingSalesman.copy(
+            name = cleanName,
+            defaultJoinTime = cleanTime,
+            activeDateKey = newDateKey
+        )
 
-        if (newDateKey != current.dateKey) {
-            viewModelScope.launch {
-                val existing = repository.findExistingLedger(newDateKey)
-                val base = existing ?: current.copy(
+        viewModelScope.launch {
+            val existingEntryForNewDate = if (newDateKey != existingSalesman.activeDateKey) {
+                repository.findExistingSalesmanLedger(newDateKey, salesmanId)
+            } else {
+                _uiState.value.ledgersBySalesman[salesmanId]
+            }
+
+            val baseEntry = existingEntryForNewDate ?: (_uiState.value.ledgersBySalesman[salesmanId]
+                ?: DailyLedger.createEmptyLedger(
                     dateKey = newDateKey,
-                    snapshotPath = "",
-                    imageBase64 = ""
-                )
-                val target = base.copy(
+                    salesmanId = salesmanId,
                     salesmanName = cleanName,
                     joinTime = cleanTime,
-                    displayDate = DailyLedger.formatDisplayDate(newDateKey)
-                )
-                persistImmediately(target)
-            }
-        } else {
-            val updated = current.copy(
+                    dayType = existingSalesman.resolvedDayType
+                ))
+
+            val updatedEntry = baseEntry.copy(
+                entryKey = DailyLedger.makeEntryKey(newDateKey, salesmanId),
+                dateKey = newDateKey,
+                displayDate = DailyLedger.formatDisplayDate(newDateKey),
                 salesmanName = cleanName,
-                joinTime = cleanTime
+                joinTime = cleanTime,
+                dayType = existingSalesman.resolvedDayType,
+                updatedAt = System.currentTimeMillis()
             )
-            persistImmediately(updated)
+
+            _uiState.update { state ->
+                state.copy(
+                    salesmen = state.salesmen.map { if (it.id == salesmanId) updatedSalesman else it },
+                    ledgersBySalesman = state.ledgersBySalesman + (salesmanId to updatedEntry),
+                    lastSavedTimestamp = updatedEntry.updatedAt
+                )
+            }
+
+            val sOk = repository.saveSalesman(updatedSalesman)
+            val lOk = repository.saveSalesmanLedger(updatedEntry)
+            saveCombinedReportSnapshot()
+            _uiState.update { it.copy(isFirebaseSynced = sOk && lOk) }
         }
+    }
+
+    fun selectCustomDateForSalesman(salesmanId: String, newDateKey: String) {
+        val salesman = _uiState.value.salesmen.firstOrNull { it.id == salesmanId } ?: return
+        if (salesman.activeDateKey == newDateKey) return
+        updateSingleSalesman(
+            salesmanId = salesman.id,
+            newName = salesman.name,
+            newJoinTime = salesman.defaultJoinTime,
+            newDateKey = newDateKey
+        )
+    }
+
+    fun loadAllSalesmenForDate(dateKey: String) {
+        viewModelScope.launch {
+            val currentList = _uiState.value.salesmen
+            val nextSalesmen = currentList.map { it.copy(activeDateKey = dateKey) }
+            val nextMap = linkedMapOf<String, DailyLedger>()
+            for (s in nextSalesmen) {
+                repository.saveSalesman(s)
+                val (loaded, _) = repository.getOrCreateSalesmanLedger(s)
+                nextMap[s.id] = loaded
+            }
+            _uiState.update { state ->
+                state.copy(
+                    salesmen = nextSalesmen,
+                    ledgersBySalesman = nextMap,
+                    lastSavedTimestamp = System.currentTimeMillis()
+                )
+            }
+            saveCombinedReportSnapshot()
+        }
+    }
+
+    fun deleteSalesman(salesmanId: String) {
+        val currentList = _uiState.value.salesmen
+        if (currentList.size <= 1) {
+            showMessage("At least 1 salesman box is required")
+            return
+        }
+        viewModelScope.launch {
+            repository.deleteSalesman(salesmanId)
+            val remaining = currentList.filterNot { it.id == salesmanId }
+            val nextSelected = if (_uiState.value.selectedSalesmanId == salesmanId) {
+                remaining.first().id
+            } else {
+                _uiState.value.selectedSalesmanId
+            }
+            _uiState.update { state ->
+                state.copy(
+                    salesmen = remaining,
+                    selectedSalesmanId = nextSelected,
+                    ledgersBySalesman = state.ledgersBySalesman - salesmanId
+                )
+            }
+            saveCombinedReportSnapshot()
+            showMessage("Salesman removed")
+        }
+    }
+
+    fun toggleSummaryVisibility() {
+        _uiState.update { it.copy(isSummaryVisible = !it.isSummaryVisible) }
     }
 
     fun updateCashRow(rowType: CashRowType, value: Int) {
@@ -239,7 +435,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
             CashRowType.COIN -> current.copy(coinAmount = safeValue)
             CashRowType.OTHER -> current.copy(otherAmount = safeValue)
         }
-        persistImmediately(updated)
+        persistActiveSalesmanLedger(updated)
     }
 
     fun upsertKharchaItem(
@@ -267,60 +463,80 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
         }
-        persistImmediately(current.copy(kharchaItems = updatedList))
+        persistActiveSalesmanLedger(current.copy(kharchaItems = updatedList))
     }
 
     fun deleteKharchaItem(id: String) {
         val current = _uiState.value.currentLedger
         val updatedList = current.kharchaItems.filterNot { it.id == id }
-        persistImmediately(current.copy(kharchaItems = updatedList))
+        persistActiveSalesmanLedger(current.copy(kharchaItems = updatedList))
     }
 
-    fun resetCurrentDayCounts() {
+    fun resetCurrentSalesmanCounts() {
         val current = _uiState.value.currentLedger
         val cleared = DailyLedger.createEmptyLedger(
             dateKey = current.dateKey,
+            salesmanId = current.salesmanId,
             salesmanName = current.salesmanName,
-            joinTime = current.joinTime
+            joinTime = current.joinTime,
+            dayType = current.dayType
         )
-        persistImmediately(cleared)
-        showMessage("Ledger reset for ${cleared.displayDate}")
+        persistActiveSalesmanLedger(cleared)
+        showMessage("Reset ${cleared.salesmanName} (${cleared.displayDate})")
     }
 
-    fun shareCurrentLedger(ledger: DailyLedger = _uiState.value.currentLedger) {
+    fun shareCurrentReport() {
+        val state = _uiState.value
+        val orderedLedgers = state.orderedActiveLedgers
+        val dateKey = state.activeSalesman?.activeDateKey ?: DailyLedger.todayKey()
+        shareReportForDate(dateKey, orderedLedgers)
+    }
+
+    fun shareReportForDate(dateKey: String, customLedgers: List<DailyLedger>? = null) {
         viewModelScope.launch {
             _uiState.update { it.copy(isExporting = true) }
             val context = getApplication<Application>()
+            val ledgers = customLedgers ?: repository.getLedgersForDate(dateKey)
             runCatching {
-                val uri = LedgerImageExporter.createShareUri(context, ledger)
+                val uri = LedgerImageExporter.createMultiShareUri(context, dateKey, ledgers)
                 LedgerImageExporter.launchShareIntent(context, uri)
             }.onFailure {
                 showMessage("Could not share image. Please try again.")
             }
 
-            // Encode PNG as Base64 and save date-wise in Firestore hisaab_ledgers
             launch {
-                val base64 = LedgerImageExporter.renderFirestoreSafeBase64(context, ledger)
-                val uploadResult = repository.saveLedgerImageBase64(ledger, base64)
-                uploadResult.onSuccess {
-                    updateActiveImageBase64(ledger.dateKey, base64)
-                }
+                val base64 = LedgerImageExporter.renderFirestoreSafeBase64(context, dateKey, ledgers)
+                repository.saveCombinedReport(
+                    dateKey = dateKey,
+                    salesmanLedgers = ledgers,
+                    imageBase64 = base64,
+                    generateLocalSnapshot = true
+                )
             }
             _uiState.update { it.copy(isExporting = false) }
         }
     }
 
-    fun downloadCurrentLedger(ledger: DailyLedger = _uiState.value.currentLedger) {
+    fun downloadCurrentReport() {
+        val state = _uiState.value
+        val orderedLedgers = state.orderedActiveLedgers
+        val dateKey = state.activeSalesman?.activeDateKey ?: DailyLedger.todayKey()
+        downloadReportForDate(dateKey, orderedLedgers)
+    }
+
+    fun downloadReportForDate(dateKey: String, customLedgers: List<DailyLedger>? = null) {
         viewModelScope.launch {
             _uiState.update { it.copy(isExporting = true) }
             val context = getApplication<Application>()
-            val galleryResult = LedgerImageExporter.saveToGallery(context, ledger)
-            val base64 = LedgerImageExporter.renderFirestoreSafeBase64(context, ledger)
-            val cloudResult = repository.saveLedgerImageBase64(ledger, base64)
-
-            cloudResult.onSuccess {
-                updateActiveImageBase64(ledger.dateKey, base64)
-            }
+            val ledgers = customLedgers ?: repository.getLedgersForDate(dateKey)
+            val galleryResult = LedgerImageExporter.saveMultiToGallery(context, dateKey, ledgers)
+            val base64 = LedgerImageExporter.renderFirestoreSafeBase64(context, dateKey, ledgers)
+            val cloudResult = repository.saveCombinedReport(
+                dateKey = dateKey,
+                salesmanLedgers = ledgers,
+                imageBase64 = base64,
+                generateLocalSnapshot = true
+            )
 
             if (galleryResult.isSuccess && cloudResult.isSuccess) {
                 showMessage("Saved PNG to Gallery & Firestore")
@@ -336,21 +552,21 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun loadSnapshotBitmap(
-        ledger: DailyLedger,
+        report: DailyReportEntity,
         thumbnailSampleSize: Int = 1,
         onLoaded: (Bitmap) -> Unit
     ) {
         viewModelScope.launch {
-            val bitmap = repository.loadHistoryBitmap(ledger, thumbnailSampleSize)
+            val bitmap = repository.loadHistoryBitmap(report, thumbnailSampleSize)
             onLoaded(bitmap)
         }
     }
 
-    fun deleteHistoryLedger(dateKey: String) {
+    fun deleteHistoryReport(dateKey: String) {
         viewModelScope.launch {
-            repository.deleteLedger(dateKey)
-            if (_uiState.value.currentLedger.dateKey == dateKey) {
-                loadLedgerForDate(DailyLedger.todayKey())
+            repository.deleteReportDate(dateKey)
+            if (_uiState.value.activeSalesman?.activeDateKey == dateKey) {
+                loadAllSalesmenForDate(DailyLedger.todayKey())
             }
             showMessage("Removed saved ledger for $dateKey")
         }
@@ -364,48 +580,31 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(toastMessage = msg) }
     }
 
-    private fun updateActiveImageBase64(dateKey: String, imageBase64: String) {
-        _uiState.update { state ->
-            if (state.currentLedger.dateKey == dateKey) {
-                state.copy(currentLedger = state.currentLedger.copy(imageBase64 = imageBase64))
-            } else {
-                state
-            }
-        }
-    }
-
-    private fun persistImmediately(updated: DailyLedger) {
+    private fun persistActiveSalesmanLedger(updated: DailyLedger) {
         val now = System.currentTimeMillis()
         val immediate = updated.copy(updatedAt = now)
-        _uiState.update {
-            it.copy(
-                currentLedger = immediate,
+        _uiState.update { state ->
+            state.copy(
+                ledgersBySalesman = state.ledgersBySalesman + (immediate.salesmanId to immediate),
                 lastSavedTimestamp = now
             )
         }
         saveJob?.cancel()
         saveJob = viewModelScope.launch {
-            val snapshotPath = LedgerImageExporter.saveInternalSnapshot(getApplication(), immediate)
-            val withSnapshot = immediate.copy(snapshotPath = snapshotPath)
-            val cloudSynced = repository.saveLedger(withSnapshot, snapshotPath)
-            _uiState.update { state ->
-                if (state.currentLedger.dateKey == withSnapshot.dateKey) {
-                    state.copy(
-                        currentLedger = withSnapshot,
-                        isFirebaseSynced = cloudSynced
-                    )
-                } else {
-                    state.copy(isFirebaseSynced = cloudSynced)
-                }
-            }
+            val synced = repository.saveSalesmanLedger(immediate)
+            saveCombinedReportSnapshot()
+            _uiState.update { it.copy(isFirebaseSynced = synced) }
         }
     }
 
-    private suspend fun ensureSnapshotExists(ledger: DailyLedger): String {
-        val path = ledger.snapshotPath
-        if (path.isNotBlank() && File(path).exists()) {
-            return path
-        }
-        return LedgerImageExporter.saveInternalSnapshot(getApplication(), ledger)
+    private suspend fun saveCombinedReportSnapshot() {
+        val state = _uiState.value
+        val orderedLedgers = state.orderedActiveLedgers
+        val dateKey = state.activeSalesman?.activeDateKey ?: DailyLedger.todayKey()
+        repository.saveCombinedReport(
+            dateKey = dateKey,
+            salesmanLedgers = orderedLedgers,
+            generateLocalSnapshot = true
+        )
     }
 }

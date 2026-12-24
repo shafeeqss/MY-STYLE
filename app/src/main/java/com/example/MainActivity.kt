@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -50,7 +51,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -58,17 +58,20 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.DailyLedger
+import com.example.data.DailyReportEntity
 import com.example.data.KharchaItem
+import com.example.data.SalesmanEntity
 import com.example.ui.CashRowType
 import com.example.ui.FullHisaabImageDialog
 import com.example.ui.HistoryScreen
 import com.example.ui.LedgerViewModel
+import com.example.ui.components.AddSalesmanButtonRow
 import com.example.ui.components.BottomActionsAndFooter
 import com.example.ui.components.GoldGlowDivider
 import com.example.ui.components.LedgerMainGrid
 import com.example.ui.components.LuxuryTitleSection
 import com.example.ui.components.LuxuryTopHeader
-import com.example.ui.components.SalesmanCard
+import com.example.ui.components.SalesmanBoxCard
 import com.example.ui.components.SummaryCard
 import com.example.ui.dialogs.AddSalesmanDialog
 import com.example.ui.dialogs.EditCashRowDialog
@@ -106,20 +109,20 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun HisaabKitaabApp(viewModel: LedgerViewModel = viewModel()) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val historyLedgers by viewModel.historyLedgers.collectAsStateWithLifecycle()
-    val salesmen by viewModel.salesmen.collectAsStateWithLifecycle()
+    val historyReports by viewModel.historyReports.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var showEditSalesman by remember { mutableStateOf(false) }
+    var editingSalesman by remember { mutableStateOf<SalesmanEntity?>(null) }
+    var datePickerTargetSalesmanId by remember { mutableStateOf<String?>(null) }
     var showAddSalesman by remember { mutableStateOf(false) }
     var editingCashRow by remember { mutableStateOf<CashRowType?>(null) }
     var editingKharchaItem by remember { mutableStateOf<KharchaItem?>(null) }
     var showAddKharcha by remember { mutableStateOf(false) }
     var showNotifications by remember { mutableStateOf(false) }
-    var showDateSwitcher by remember { mutableStateOf(false) }
+    var showGlobalDateSwitcher by remember { mutableStateOf(false) }
     var showHistoryScreen by remember { mutableStateOf(false) }
-    var viewingHistoryLedger by remember { mutableStateOf<DailyLedger?>(null) }
+    var viewingHistoryReport by remember { mutableStateOf<DailyReportEntity?>(null) }
 
     LaunchedEffect(uiState.toastMessage) {
         val msg = uiState.toastMessage
@@ -129,7 +132,7 @@ fun HisaabKitaabApp(viewModel: LedgerViewModel = viewModel()) {
         }
     }
 
-    val ledger = uiState.currentLedger
+    val activeLedger = uiState.currentLedger
 
     Scaffold(
         containerColor = ObsidianBlack,
@@ -170,9 +173,9 @@ fun HisaabKitaabApp(viewModel: LedgerViewModel = viewModel()) {
                 ) {
                     LuxuryTopHeader(
                         onNotificationClick = { showNotifications = true },
-                        onJumpToday = { viewModel.loadLedgerForDate(DailyLedger.todayKey()) },
-                        onPickDate = { showDateSwitcher = true },
-                        onResetToday = { viewModel.resetCurrentDayCounts() },
+                        onJumpToday = { viewModel.loadAllSalesmenForDate(DailyLedger.todayKey()) },
+                        onPickDate = { showGlobalDateSwitcher = true },
+                        onResetToday = { viewModel.resetCurrentSalesmanCounts() },
                         onOpenHistory = { showHistoryScreen = true }
                     )
 
@@ -182,22 +185,37 @@ fun HisaabKitaabApp(viewModel: LedgerViewModel = viewModel()) {
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    SalesmanCard(
-                        salesmanName = ledger.salesmanName,
-                        joinTime = ledger.joinTime,
-                        displayDate = ledger.displayDate,
-                        salesmen = salesmen,
-                        onEditClick = { showEditSalesman = true },
-                        onDateClick = { showDateSwitcher = true },
-                        onAddSalesmanClick = { showAddSalesman = true },
-                        onSelectSalesman = { name -> viewModel.selectSalesman(name) },
-                        onDeleteSalesman = { name -> viewModel.deleteSalesman(name) }
+                    // Stacked Salesman Boxes at top, one below another
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        uiState.salesmen.forEach { salesman ->
+                            SalesmanBoxCard(
+                                salesman = salesman,
+                                isSelected = salesman.id == uiState.selectedSalesmanId,
+                                onSelect = { viewModel.selectSalesman(salesman.id) },
+                                onEditClick = { editingSalesman = salesman },
+                                onDateClick = { datePickerTargetSalesmanId = salesman.id },
+                                onDayTypeChange = { dayType ->
+                                    viewModel.updateSalesmanDayType(salesman.id, dayType)
+                                }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // + Add Salesman button below all salesman boxes
+                    AddSalesmanButtonRow(
+                        onClick = { showAddSalesman = true }
                     )
 
                     Spacer(modifier = Modifier.height(10.dp))
 
+                    // Selected Salesman's Cash Count (left) and Aaj Ka Kharcha (right)
                     LedgerMainGrid(
-                        ledger = ledger,
+                        ledger = activeLedger,
                         onCashRowClick = { rowType -> editingCashRow = rowType },
                         onKharchaItemClick = { item -> editingKharchaItem = item },
                         onAddKharchaClick = { showAddKharcha = true }
@@ -206,9 +224,9 @@ fun HisaabKitaabApp(viewModel: LedgerViewModel = viewModel()) {
                     Spacer(modifier = Modifier.height(10.dp))
 
                     SummaryCard(
-                        totalCash = ledger.totalCash,
-                        totalKharcha = ledger.totalKharcha,
-                        balance = ledger.balance,
+                        totalCash = activeLedger.totalCash,
+                        totalKharcha = activeLedger.totalKharcha,
+                        balance = activeLedger.balance,
                         isSummaryVisible = uiState.isSummaryVisible,
                         onToggleVisibility = { viewModel.toggleSummaryVisibility() }
                     )
@@ -217,8 +235,8 @@ fun HisaabKitaabApp(viewModel: LedgerViewModel = viewModel()) {
 
                     BottomActionsAndFooter(
                         isExporting = uiState.isExporting,
-                        onShareClick = { viewModel.shareCurrentLedger(ledger) },
-                        onDownloadClick = { viewModel.downloadCurrentLedger(ledger) },
+                        onShareClick = { viewModel.shareCurrentReport() },
+                        onDownloadClick = { viewModel.downloadCurrentReport() },
                         onWebsiteClick = {
                             val intent = Intent(
                                 Intent.ACTION_VIEW,
@@ -260,35 +278,35 @@ fun HisaabKitaabApp(viewModel: LedgerViewModel = viewModel()) {
 
     if (showHistoryScreen) {
         HistoryScreen(
-            ledgers = historyLedgers,
-            currentDateKey = ledger.dateKey,
+            reports = historyReports,
+            currentDateKey = activeLedger.dateKey,
             loadThumbnail = { item, cb ->
                 viewModel.loadSnapshotBitmap(item, thumbnailSampleSize = 4, onLoaded = cb)
             },
             onClose = { showHistoryScreen = false },
-            onSelectLedgerToView = { selected -> viewingHistoryLedger = selected },
-            onLoadLedgerInEditor = { selected ->
-                viewModel.loadLedgerForDate(selected.dateKey)
+            onSelectReportToView = { selected -> viewingHistoryReport = selected },
+            onLoadReportInEditor = { selected ->
+                viewModel.loadAllSalesmenForDate(selected.dateKey)
                 showHistoryScreen = false
             },
-            onDeleteLedger = { dateKey -> viewModel.deleteHistoryLedger(dateKey) }
+            onDeleteReport = { dateKey -> viewModel.deleteHistoryReport(dateKey) }
         )
     }
 
-    viewingHistoryLedger?.let { selected ->
+    viewingHistoryReport?.let { selected ->
         FullHisaabImageDialog(
-            ledger = selected,
+            report = selected,
             loadBitmap = { item, cb ->
                 viewModel.loadSnapshotBitmap(item, thumbnailSampleSize = 1, onLoaded = cb)
             },
-            onShare = { item -> viewModel.shareCurrentLedger(item) },
-            onDownload = { item -> viewModel.downloadCurrentLedger(item) },
+            onShare = { item -> viewModel.shareReportForDate(item.dateKey) },
+            onDownload = { item -> viewModel.downloadReportForDate(item.dateKey) },
             onOpenInEditor = { item ->
-                viewModel.loadLedgerForDate(item.dateKey)
-                viewingHistoryLedger = null
+                viewModel.loadAllSalesmenForDate(item.dateKey)
+                viewingHistoryReport = null
                 showHistoryScreen = false
             },
-            onDismiss = { viewingHistoryLedger = null }
+            onDismiss = { viewingHistoryReport = null }
         )
     }
 
@@ -302,31 +320,37 @@ fun HisaabKitaabApp(viewModel: LedgerViewModel = viewModel()) {
         )
     }
 
-    if (showEditSalesman) {
+    editingSalesman?.let { salesmanToEdit ->
         EditSalesmanDialog(
-            initialName = ledger.salesmanName,
-            initialJoinTime = ledger.joinTime,
-            initialDateKey = ledger.dateKey,
-            salesmen = salesmen,
-            onDeleteSalesman = { name -> viewModel.deleteSalesman(name) },
-            onDismiss = { showEditSalesman = false },
+            salesman = salesmanToEdit,
+            canDelete = uiState.salesmen.size > 1,
+            onDeleteSalesman = {
+                viewModel.deleteSalesman(salesmanToEdit.id)
+                editingSalesman = null
+            },
+            onDismiss = { editingSalesman = null },
             onSave = { name, joinTime, newDateKey ->
-                viewModel.updateSalesmanDetails(name, joinTime, newDateKey)
-                showEditSalesman = false
+                viewModel.updateSingleSalesman(
+                    salesmanId = salesmanToEdit.id,
+                    newName = name,
+                    newJoinTime = joinTime,
+                    newDateKey = newDateKey
+                )
+                editingSalesman = null
             }
         )
     }
 
     editingCashRow?.let { rowType ->
         val currentVal = when (rowType) {
-            CashRowType.NOTE_500 -> ledger.count500
-            CashRowType.NOTE_200 -> ledger.count200
-            CashRowType.NOTE_100 -> ledger.count100
-            CashRowType.NOTE_50 -> ledger.count50
-            CashRowType.NOTE_20 -> ledger.count20
-            CashRowType.NOTE_10 -> ledger.count10
-            CashRowType.COIN -> ledger.coinAmount
-            CashRowType.OTHER -> ledger.otherAmount
+            CashRowType.NOTE_500 -> activeLedger.count500
+            CashRowType.NOTE_200 -> activeLedger.count200
+            CashRowType.NOTE_100 -> activeLedger.count100
+            CashRowType.NOTE_50 -> activeLedger.count50
+            CashRowType.NOTE_20 -> activeLedger.count20
+            CashRowType.NOTE_10 -> activeLedger.count10
+            CashRowType.COIN -> activeLedger.coinAmount
+            CashRowType.OTHER -> activeLedger.otherAmount
         }
         EditCashRowDialog(
             rowType = rowType,
@@ -368,7 +392,7 @@ fun HisaabKitaabApp(viewModel: LedgerViewModel = viewModel()) {
 
     if (showNotifications) {
         NotificationsStatusDialog(
-            ledger = ledger,
+            ledger = activeLedger,
             isFirebaseSynced = uiState.isFirebaseSynced,
             lastSavedTimestamp = uiState.lastSavedTimestamp,
             onRetrySync = { viewModel.syncPendingNow() },
@@ -376,20 +400,27 @@ fun HisaabKitaabApp(viewModel: LedgerViewModel = viewModel()) {
         )
     }
 
-    if (showDateSwitcher) {
-        val initialMillis = remember(ledger.dateKey) {
+    val activePickerDateKey = datePickerTargetSalesmanId?.let { id ->
+        uiState.salesmen.firstOrNull { it.id == id }?.activeDateKey
+    } ?: activeLedger.dateKey
+
+    if (showGlobalDateSwitcher || datePickerTargetSalesmanId != null) {
+        val initialMillis = remember(activePickerDateKey) {
             try {
                 val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
                     timeZone = TimeZone.getTimeZone("UTC")
                 }
-                sdf.parse(ledger.dateKey)?.time ?: System.currentTimeMillis()
+                sdf.parse(activePickerDateKey)?.time ?: System.currentTimeMillis()
             } catch (_: Exception) {
                 System.currentTimeMillis()
             }
         }
         val pickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
         DatePickerDialog(
-            onDismissRequest = { showDateSwitcher = false },
+            onDismissRequest = {
+                showGlobalDateSwitcher = false
+                datePickerTargetSalesmanId = null
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -397,16 +428,28 @@ fun HisaabKitaabApp(viewModel: LedgerViewModel = viewModel()) {
                             val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
                                 timeZone = TimeZone.getTimeZone("UTC")
                             }
-                            viewModel.selectCustomDate(sdf.format(Date(millis)))
+                            val pickedKey = sdf.format(Date(millis))
+                            val targetId = datePickerTargetSalesmanId
+                            if (targetId != null) {
+                                viewModel.selectCustomDateForSalesman(targetId, pickedKey)
+                            } else {
+                                viewModel.loadAllSalesmenForDate(pickedKey)
+                            }
                         }
-                        showDateSwitcher = false
+                        showGlobalDateSwitcher = false
+                        datePickerTargetSalesmanId = null
                     }
                 ) {
                     Text("Open Date", color = GoldBright)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDateSwitcher = false }) {
+                TextButton(
+                    onClick = {
+                        showGlobalDateSwitcher = false
+                        datePickerTargetSalesmanId = null
+                    }
+                ) {
                     Text("Cancel", color = TextSecondary)
                 }
             }

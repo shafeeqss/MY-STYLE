@@ -5,12 +5,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -19,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,7 +26,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Balance
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Coffee
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
@@ -51,7 +47,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -79,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.DailyLedger
+import com.example.data.DayType
 import com.example.data.KharchaIconType
 import com.example.data.KharchaItem
 import com.example.data.SalesmanEntity
@@ -170,7 +166,9 @@ fun LuxuryTopHeader(
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.weight(1f).padding(horizontal = 6.dp)
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 6.dp)
         ) {
             Text(
                 text = buildAnnotatedString {
@@ -301,7 +299,7 @@ fun LuxuryTopHeader(
                     )
                     HorizontalDivider(color = GoldDim.copy(alpha = 0.4f))
                     DropdownMenuItem(
-                        text = { Text("Reset Current Day Counts", color = CrimsonSoft) },
+                        text = { Text("Reset Selected Salesman", color = CrimsonSoft) },
                         onClick = {
                             menuExpanded = false
                             onResetToday()
@@ -385,26 +383,39 @@ fun LuxuryTitleSection() {
 }
 
 @Composable
-fun SalesmanCard(
-    salesmanName: String,
-    joinTime: String,
-    displayDate: String,
-    salesmen: List<SalesmanEntity>,
+fun SalesmanBoxCard(
+    salesman: SalesmanEntity,
+    isSelected: Boolean,
+    onSelect: () -> Unit,
     onEditClick: () -> Unit,
     onDateClick: () -> Unit,
-    onAddSalesmanClick: () -> Unit,
-    onSelectSalesman: (String) -> Unit,
-    onDeleteSalesman: (String) -> Unit
+    onDayTypeChange: (DayType) -> Unit
 ) {
+    val activeDayType = salesman.resolvedDayType
+    val borderBrush = if (isSelected) {
+        Brush.linearGradient(listOf(GoldBright, GoldRich, GoldBright))
+    } else {
+        Brush.linearGradient(listOf(GoldBorderSubtle.copy(alpha = 0.55f), GoldDim.copy(alpha = 0.55f)))
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(CardBackgroundBrush)
-            .border(1.dp, GoldFrameBrush, RoundedCornerShape(16.dp))
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .then(
+                if (isSelected) {
+                    Modifier.background(GoldRich.copy(alpha = 0.06f))
+                } else {
+                    Modifier
+                }
+            )
+            .border(if (isSelected) 1.5.dp else 0.9.dp, borderBrush, RoundedCornerShape(16.dp))
+            .clickable(onClick = onSelect)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("salesman_box_${salesman.id}"),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -415,7 +426,7 @@ fun SalesmanCard(
                     .size(44.dp)
                     .clip(CircleShape)
                     .background(GoldBadgeBg)
-                    .border(1.5.dp, GoldRich, CircleShape),
+                    .border(1.5.dp, if (isSelected) GoldBright else GoldRich, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -428,7 +439,7 @@ fun SalesmanCard(
 
             Spacer(modifier = Modifier.width(10.dp))
 
-            Column(modifier = Modifier.weight(1.1f)) {
+            Column(modifier = Modifier.weight(1.05f)) {
                 Text(
                     text = stringResource(R.string.label_salesman),
                     fontFamily = LuxurySansFont,
@@ -437,7 +448,7 @@ fun SalesmanCard(
                     fontWeight = FontWeight.Medium
                 )
                 Text(
-                    text = salesmanName,
+                    text = salesman.name,
                     fontFamily = LuxurySansFont,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
@@ -448,7 +459,9 @@ fun SalesmanCard(
             }
 
             Column(
-                modifier = Modifier.weight(0.95f).padding(horizontal = 4.dp),
+                modifier = Modifier
+                    .weight(0.95f)
+                    .padding(horizontal = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -467,7 +480,7 @@ fun SalesmanCard(
                             lineHeight = 10.sp
                         )
                         Text(
-                            text = joinTime,
+                            text = salesman.defaultJoinTime,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = TextWhite,
@@ -482,13 +495,13 @@ fun SalesmanCard(
                         .minimumInteractiveComponentSize()
                         .clickable(onClick = onDateClick)
                         .padding(vertical = 2.dp, horizontal = 2.dp)
-                        .testTag("salesman_date_button"),
+                        .testTag("salesman_date_button_${salesman.id}"),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Default.CalendarMonth,
-                        contentDescription = "Select Custom Date",
-                        tint = GoldBright,
+                        contentDescription = "Select Date for ${salesman.name}",
+                        tint = GoldRich,
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(5.dp))
@@ -500,10 +513,10 @@ fun SalesmanCard(
                             lineHeight = 10.sp
                         )
                         Text(
-                            text = displayDate,
+                            text = DailyLedger.formatDisplayDate(salesman.activeDateKey),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = GoldBright,
+                            color = TextWhite,
                             lineHeight = 13.sp,
                             maxLines = 1
                         )
@@ -518,7 +531,7 @@ fun SalesmanCard(
                 border = BorderStroke(1.dp, GoldRich),
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .testTag("edit_salesman_button")
+                    .testTag("edit_salesman_button_${salesman.id}")
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -541,91 +554,102 @@ fun SalesmanCard(
             }
         }
 
-        HorizontalDivider(color = GoldDim.copy(alpha = 0.35f), thickness = 0.7.dp)
-
+        // Bottom-right Half Day / Full Day Toggle inside the box
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                onClick = onAddSalesmanClick,
-                shape = RoundedCornerShape(12.dp),
-                color = GoldBadgeBg,
-                border = BorderStroke(1.dp, GoldBright),
+            Row(
                 modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("add_salesman_button")
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(ObsidianBlack.copy(alpha = 0.75f))
+                    .border(0.9.dp, GoldBorderSubtle.copy(alpha = 0.75f), RoundedCornerShape(12.dp))
+                    .padding(2.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = null,
-                        tint = GoldBright,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.btn_add_salesman),
-                        color = GoldBright,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
-                }
+                DayTypeTogglePill(
+                    label = stringResource(R.string.label_half_day),
+                    selected = activeDayType == DayType.HALF,
+                    onClick = { onDayTypeChange(DayType.HALF) },
+                    modifier = Modifier.testTag("half_day_toggle_${salesman.id}")
+                )
+                DayTypeTogglePill(
+                    label = stringResource(R.string.label_full_day),
+                    selected = activeDayType == DayType.FULL,
+                    onClick = { onDayTypeChange(DayType.FULL) },
+                    modifier = Modifier.testTag("full_day_toggle_${salesman.id}")
+                )
             }
+        }
+    }
+}
 
-            salesmen.forEach { salesman ->
-                val isSelected = salesmanName.equals(salesman.name, ignoreCase = true)
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (isSelected) GoldBright.copy(alpha = 0.18f) else ObsidianBlack.copy(alpha = 0.65f))
-                        .border(
-                            1.dp,
-                            if (isSelected) GoldBright else GoldBorderSubtle.copy(alpha = 0.65f),
-                            RoundedCornerShape(12.dp)
-                        ),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clickable { onSelectSalesman(salesman.name) }
-                            .padding(start = 10.dp, end = 4.dp, top = 7.dp, bottom = 7.dp)
-                            .testTag("salesman_chip_${salesman.name}"),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        Text(
-                            text = salesman.name,
-                            color = if (isSelected) GoldBright else TextWhite,
-                            fontSize = 11.5.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(CircleShape)
-                            .clickable { onDeleteSalesman(salesman.name) }
-                            .padding(horizontal = 6.dp, vertical = 6.dp)
-                            .testTag("delete_salesman_${salesman.name}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = stringResource(R.string.cd_delete_salesman),
-                            tint = CrimsonSoft,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
-                }
+@Composable
+private fun DayTypeTogglePill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) GoldBright else Color.Transparent,
+        modifier = modifier.minimumInteractiveComponentSize()
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                color = if (selected) ObsidianBlack else TextSecondary,
+                fontSize = 11.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+fun AddSalesmanButtonRow(
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.Start
+    ) {
+        Surface(
+            onClick = onClick,
+            shape = RoundedCornerShape(14.dp),
+            color = CardElevated,
+            border = BorderStroke(1.1.dp, GoldRich),
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("add_salesman_button")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = null,
+                    tint = GoldBright,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.btn_add_salesman),
+                    color = GoldBright,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
             }
         }
     }
@@ -1312,7 +1336,8 @@ fun BottomActionsAndFooter(
                 .clickable(onClick = onWebsiteClick)
                 .padding(horizontal = 12.dp, vertical = 6.dp)
                 .testTag("footer_website_link"),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
         ) {
             Icon(
                 imageVector = Icons.Default.Language,
@@ -1323,11 +1348,11 @@ fun BottomActionsAndFooter(
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = stringResource(R.string.footer_website),
+                color = GoldBright,
                 fontFamily = LuxurySansFont,
-                fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
-                letterSpacing = 0.8.sp,
-                color = GoldBright
+                fontSize = 13.sp,
+                letterSpacing = 0.8.sp
             )
         }
     }

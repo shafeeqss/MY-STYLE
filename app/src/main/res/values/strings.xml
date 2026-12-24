@@ -11,6 +11,8 @@
     <string name="default_salesman_name">Salesman Name</string>
     <string name="btn_add_salesman">Add Salesman</string>
     <string name="cd_delete_salesman">Delete salesman</string>
+    <string name="label_half_day">Half Day</string>
+    <string name="label_full_day">Full Day</string>
     <string name="label_join_time">Join Time</string>
     <string name="label_date">Date</string>
     <string name="btn_edit">Edit</string>
