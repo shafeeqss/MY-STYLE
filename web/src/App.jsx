@@ -744,7 +744,7 @@ export default function App() {
                   Aaj Ka
                   <span className="gold">Kharcha</span>
                 </div>
-                <span className="kharcha-tamil-lbl">( செலவு )</span>
+                <span className="kharcha-tamil-lbl">(செலவு)</span>
               </div>
 
               {(activeLedger.kharchaItems || []).map((item) => (

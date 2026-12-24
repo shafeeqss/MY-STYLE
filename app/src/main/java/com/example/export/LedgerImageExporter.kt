@@ -43,42 +43,48 @@ object LedgerImageExporter {
             listOf(DailyLedger.createEmptyLedger(dateKey = dateKey))
         }
 
+        val combinedCashLedger = DailyLedger(
+            entryKey = "combined_$dateKey",
+            dateKey = dateKey,
+            displayDate = entries.first().displayDate,
+            salesmanId = "combined",
+            salesmanName = "",
+            joinTime = "",
+            dayType = DayType.FULL,
+            count500 = entries.sumOf { it.count500 },
+            count200 = entries.sumOf { it.count200 },
+            count100 = entries.sumOf { it.count100 },
+            count50 = entries.sumOf { it.count50 },
+            count20 = entries.sumOf { it.count20 },
+            count10 = entries.sumOf { it.count10 },
+            coinAmount = entries.sumOf { it.coinAmount },
+            otherAmount = entries.sumOf { it.otherAmount },
+            kharchaItems = entries.flatMap { it.kharchaItems }
+        )
+
         val serifTypeface = ResourcesCompat.getFont(context, R.font.playfair_display)
             ?: Typeface.SERIF
         val sansTypeface = ResourcesCompat.getFont(context, R.font.plus_jakarta_sans)
             ?: Typeface.SANS_SERIF
 
         // Calculate dynamic height cleanly before creating bitmap
-        val headerAndTitleHeight = 384f
-        val salesmanBoxHeight = 166f
-        val salesmanGap = 18f
-        val allSalesmenHeight = entries.size * salesmanBoxHeight + (entries.size - 1).coerceAtLeast(0) * salesmanGap
+        val headerAndTitleHeight = 376f
+        val salesmanPairs = entries.chunked(2)
+        val salesmanRowHeight = 204f
+        val salesmanRowGap = 18f
+        val allSalesmenHeight =
+            salesmanPairs.size * salesmanRowHeight + (salesmanPairs.size - 1).coerceAtLeast(0) * salesmanRowGap
 
-        val cashPairRows = (entries.size + 1) / 2
-        val cashCardHeight = 640f
-        val cardRowGap = 20f
-        val cashSectionHeight = cashPairRows * cashCardHeight + (cashPairRows - 1).coerceAtLeast(0) * cardRowGap
-
-        val kharchaRowPairs = entries.chunked(2)
-        val kharchaRowHeights = kharchaRowPairs.map { pair ->
-            val maxItems = pair.maxOfOrNull { it.kharchaItems.size } ?: 0
-            val itemCount = maxOf(3, maxItems)
-            210f + itemCount * 58f
-        }
-        val kharchaSectionHeight = kharchaRowHeights.sum() + (kharchaRowPairs.size - 1).coerceAtLeast(0) * cardRowGap
-
-        val grandTotalHeight = 196f
+        val cashHeight = 660f
+        val kharchaContentHeight = 220f + combinedCashLedger.kharchaItems.size.coerceAtLeast(4) * 58f
+        val mainGridHeight = maxOf(cashHeight, kharchaContentHeight)
         val footerHeight = 136f
 
         val totalHeight = (
             headerAndTitleHeight +
                 allSalesmenHeight +
-                26f +
-                cashSectionHeight +
-                26f +
-                kharchaSectionHeight +
-                26f +
-                grandTotalHeight +
+                24f +
+                mainGridHeight +
                 footerHeight
             ).toInt().coerceAtLeast(1380)
 
@@ -129,79 +135,46 @@ object LedgerImageExporter {
         paint.textSize = 68f
         paint.textAlign = Paint.Align.CENTER
         paint.color = AndroidColor.parseColor("#F3D078")
-        canvas.drawText("Hisaab Kitaab", CANVAS_WIDTH / 2f, 304f, paint)
+        canvas.drawText("Hisaab Kitaab", CANVAS_WIDTH / 2f, 300f, paint)
 
         paint.typeface = Typeface.create(sansTypeface, Typeface.NORMAL)
         paint.textSize = 23f
         paint.letterSpacing = 0.14f
         paint.color = AndroidColor.parseColor("#B3AA99")
-        canvas.drawText("DAILY SALES & EXPENSE LEDGER", CANVAS_WIDTH / 2f, 352f, paint)
+        canvas.drawText("DAILY SALES & EXPENSE LEDGER", CANVAS_WIDTH / 2f, 346f, paint)
         paint.letterSpacing = 0f
 
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 2f
         paint.color = AndroidColor.parseColor("#8E6E2E")
-        canvas.drawLine(82f, 344f, 240f, 344f, paint)
-        canvas.drawLine(CANVAS_WIDTH - 240f, 344f, CANVAS_WIDTH - 82f, 344f, paint)
+        canvas.drawLine(82f, 338f, 240f, 338f, paint)
+        canvas.drawLine(CANVAS_WIDTH - 240f, 338f, CANVAS_WIDTH - 82f, 338f, paint)
 
-        // 4. All Salesman Boxes Stacked Together (with Half Day / Full Day badge, NO Edit button)
+        // 4. All Salesman Boxes at Top (Paired 2 per row or full-width if 1; NO Edit, NO Add Salesman)
         var yCursor = headerAndTitleHeight
-        entries.forEach { entry ->
-            val boxRect = RectF(64f, yCursor, CANVAS_WIDTH - 64f, yCursor + salesmanBoxHeight)
-            drawSalesmanSummaryBox(canvas, boxRect, entry, sansTypeface)
-            yCursor += salesmanBoxHeight + salesmanGap
-        }
-        yCursor += 8f
-
-        // 5. Cash Count Cards (Separate per salesman)
-        val cashPairs = entries.chunked(2)
-        cashPairs.forEach { pair ->
+        salesmanPairs.forEach { pair ->
             if (pair.size == 1) {
-                val rect = RectF(64f, yCursor, CANVAS_WIDTH - 64f, yCursor + cashCardHeight)
-                drawCashCountCard(canvas, rect, pair[0], serifTypeface, sansTypeface, wideMode = true)
+                val boxRect = RectF(64f, yCursor, CANVAS_WIDTH - 64f, yCursor + salesmanRowHeight)
+                drawSalesmanSummaryBox(canvas, boxRect, pair[0], sansTypeface, compact = false)
             } else {
-                val leftRect = RectF(64f, yCursor, 528f, yCursor + cashCardHeight)
-                val rightRect = RectF(552f, yCursor, CANVAS_WIDTH - 64f, yCursor + cashCardHeight)
-                drawCashCountCard(canvas, leftRect, pair[0], serifTypeface, sansTypeface, wideMode = false)
-                drawCashCountCard(canvas, rightRect, pair[1], serifTypeface, sansTypeface, wideMode = false)
+                val leftRect = RectF(64f, yCursor, 528f, yCursor + salesmanRowHeight)
+                val rightRect = RectF(552f, yCursor, CANVAS_WIDTH - 64f, yCursor + salesmanRowHeight)
+                drawSalesmanSummaryBox(canvas, leftRect, pair[0], sansTypeface, compact = true)
+                drawSalesmanSummaryBox(canvas, rightRect, pair[1], sansTypeface, compact = true)
             }
-            yCursor += cashCardHeight + cardRowGap
+            yCursor += salesmanRowHeight + salesmanRowGap
         }
         yCursor += 6f
 
-        // 6. Aaj Ka Kharcha ( செலவு ) Cards (Separate per salesman)
-        kharchaRowPairs.forEachIndexed { index, pair ->
-            val rowHeight = kharchaRowHeights[index]
-            if (pair.size == 1) {
-                val rect = RectF(64f, yCursor, CANVAS_WIDTH - 64f, yCursor + rowHeight)
-                drawKharchaCard(canvas, rect, pair[0], serifTypeface, sansTypeface)
-            } else {
-                val leftRect = RectF(64f, yCursor, 528f, yCursor + rowHeight)
-                val rightRect = RectF(552f, yCursor, CANVAS_WIDTH - 64f, yCursor + rowHeight)
-                drawKharchaCard(canvas, leftRect, pair[0], serifTypeface, sansTypeface)
-                drawKharchaCard(canvas, rightRect, pair[1], serifTypeface, sansTypeface)
-            }
-            yCursor += rowHeight + cardRowGap
-        }
-        yCursor += 6f
+        // 5. Only ONE Cash Count Card on Left & ONE Aaj Ka Kharcha (செலவு) Card on Right
+        // NO salesman names inside Cash Count or Kharcha, NO Grand Total, NO Summary
+        val cashRect = RectF(64f, yCursor, 528f, yCursor + mainGridHeight)
+        val kharchaRect = RectF(552f, yCursor, CANVAS_WIDTH - 64f, yCursor + mainGridHeight)
+        drawCashCountCard(canvas, cashRect, combinedCashLedger, serifTypeface, sansTypeface)
+        drawKharchaCard(canvas, kharchaRect, combinedCashLedger, serifTypeface, sansTypeface)
 
-        // 7. Combined Grand Total Card (No Summary label, no Show/Hide button)
-        val totalCashCombined = entries.sumOf { it.totalCash }
-        val totalKharchaCombined = entries.sumOf { it.totalKharcha }
-        val grandBalanceCombined = totalCashCombined - totalKharchaCombined
-        val grandRect = RectF(64f, yCursor, CANVAS_WIDTH - 64f, yCursor + grandTotalHeight)
-        drawGrandTotalCard(
-            canvas = canvas,
-            rect = grandRect,
-            totalCash = totalCashCombined,
-            totalKharcha = totalKharchaCombined,
-            grandBalance = grandBalanceCombined,
-            serif = serifTypeface,
-            sans = sansTypeface
-        )
-
-        // 8. Footer
-        val footerDividerY = grandRect.bottom + 38f
+        // 6. Footer
+        val footerDividerY = cashRect.bottom + 42f
         drawGlowDivider(canvas, footerDividerY, 160f, CANVAS_WIDTH - 160f)
 
         paint.style = Paint.Style.FILL
@@ -219,76 +192,87 @@ object LedgerImageExporter {
         canvas: Canvas,
         rect: RectF,
         ledger: DailyLedger,
-        sans: Typeface
+        sans: Typeface,
+        compact: Boolean
     ) {
         drawLuxuryCard(canvas, rect, 24f)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
         // Avatar circle
-        val avatarCx = rect.left + 68f
-        val avatarCy = rect.top + 74f
+        val avatarCx = rect.left + (if (compact) 52f else 68f)
+        val avatarCy = rect.top + 68f
+        val avatarRadius = if (compact) 34f else 40f
         paint.style = Paint.Style.FILL
         paint.color = AndroidColor.parseColor("#1D160B")
-        canvas.drawCircle(avatarCx, avatarCy, 42f, paint)
+        canvas.drawCircle(avatarCx, avatarCy, avatarRadius, paint)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 3f
         paint.color = AndroidColor.parseColor("#D4AF37")
-        canvas.drawCircle(avatarCx, avatarCy, 42f, paint)
+        canvas.drawCircle(avatarCx, avatarCy, avatarRadius, paint)
         paint.style = Paint.Style.FILL
         paint.color = AndroidColor.parseColor("#F3D078")
-        canvas.drawCircle(avatarCx, avatarCy - 11f, 12f, paint)
+        canvas.drawCircle(avatarCx, avatarCy - 9f, if (compact) 10f else 12f, paint)
+        val bodyW = if (compact) 18f else 22f
         val bodyPath = Path().apply {
-            addArc(RectF(avatarCx - 22f, avatarCy + 4f, avatarCx + 22f, avatarCy + 36f), 180f, 180f)
+            addArc(RectF(avatarCx - bodyW, avatarCy + 3f, avatarCx + bodyW, avatarCy + 30f), 180f, 180f)
         }
         canvas.drawPath(bodyPath, paint)
 
         // Salesman label + Name
+        val nameX = avatarCx + avatarRadius + 16f
         paint.textAlign = Paint.Align.LEFT
         paint.typeface = Typeface.create(sans, Typeface.NORMAL)
-        paint.textSize = 22f
+        paint.textSize = if (compact) 18f else 21f
         paint.color = AndroidColor.parseColor("#D4AF37")
-        canvas.drawText("Salesman", rect.left + 132f, rect.top + 56f, paint)
+        canvas.drawText("Salesman", nameX, rect.top + 48f, paint)
 
         paint.typeface = Typeface.create(sans, Typeface.BOLD)
-        paint.textSize = 35f
+        paint.textSize = if (compact) 28f else 34f
         paint.color = AndroidColor.parseColor("#F6F2EA")
-        canvas.drawText(ledger.salesmanName.ifBlank { "HALEED" }, rect.left + 132f, rect.top + 104f, paint)
+        val displayName = ledger.salesmanName.ifBlank { "HALEED" }
+        val maxNameLen = if (compact) 10 else 18
+        val truncatedName = if (displayName.length > maxNameLen) {
+            displayName.take(maxNameLen - 1) + "…"
+        } else {
+            displayName
+        }
+        canvas.drawText(truncatedName, nameX, rect.top + 88f, paint)
 
-        // Join Time & Date (Middle-Right)
-        val metaX = rect.left + 510f
+        // Join Time & Date
+        val metaX = if (compact) rect.left + 286f else rect.left + 510f
         paint.typeface = Typeface.create(sans, Typeface.NORMAL)
-        paint.textSize = 19f
+        paint.textSize = 17f
         paint.color = AndroidColor.parseColor("#9C8F78")
-        canvas.drawText("Join Time", metaX, rect.top + 42f, paint)
+        canvas.drawText("Join Time", metaX, rect.top + 40f, paint)
         paint.typeface = Typeface.create(sans, Typeface.BOLD)
-        paint.textSize = 25f
+        paint.textSize = if (compact) 21f else 24f
         paint.color = AndroidColor.parseColor("#F6F2EA")
-        canvas.drawText(ledger.joinTime, metaX, rect.top + 70f, paint)
+        canvas.drawText(ledger.joinTime, metaX, rect.top + 66f, paint)
 
         paint.typeface = Typeface.create(sans, Typeface.NORMAL)
-        paint.textSize = 19f
+        paint.textSize = 17f
         paint.color = AndroidColor.parseColor("#9C8F78")
-        canvas.drawText("Date", metaX, rect.top + 104f, paint)
+        canvas.drawText("Date", metaX, rect.top + 96f, paint)
         paint.typeface = Typeface.create(sans, Typeface.BOLD)
-        paint.textSize = 25f
+        paint.textSize = if (compact) 20f else 24f
         paint.color = AndroidColor.parseColor("#F6F2EA")
-        canvas.drawText(ledger.displayDate, metaX, rect.top + 132f, paint)
+        canvas.drawText(ledger.displayDate, metaX, rect.top + 122f, paint)
 
-        // Half Day / Full Day Toggle Pill on right side (NO Edit button)
-        val toggleW = 240f
-        val toggleH = 46f
-        val toggleRight = rect.right - 22f
-        val toggleLeft = toggleRight - toggleW
-        val toggleTop = rect.top + (rect.height() - toggleH) / 2f
+        // Half Day / Full Day Toggle Pill centered at bottom inside the box
+        val toggleW = 248f
+        val toggleH = 44f
+        val toggleLeft = rect.centerX() - toggleW / 2f
+        val toggleRight = rect.centerX() + toggleW / 2f
+        val toggleTop = rect.bottom - toggleH - 18f
         val toggleRect = RectF(toggleLeft, toggleTop, toggleRight, toggleTop + toggleH)
 
         paint.style = Paint.Style.FILL
         paint.color = AndroidColor.parseColor("#18130B")
-        canvas.drawRoundRect(toggleRect, 23f, 23f, paint)
+        canvas.drawRoundRect(toggleRect, 22f, 22f, paint)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1.6f
         paint.color = AndroidColor.parseColor("#8E6E2E")
-        canvas.drawRoundRect(toggleRect, 23f, 23f, paint)
+        canvas.drawRoundRect(toggleRect, 22f, 22f, paint)
 
         val isHalf = ledger.dayType == DayType.HALF
         val activeHalfRect = RectF(
@@ -304,17 +288,17 @@ object LedgerImageExporter {
             null,
             Shader.TileMode.CLAMP
         )
-        canvas.drawRoundRect(activeHalfRect, 20f, 20f, paint)
+        canvas.drawRoundRect(activeHalfRect, 19f, 19f, paint)
         paint.shader = null
 
         paint.textAlign = Paint.Align.CENTER
         paint.typeface = Typeface.create(sans, Typeface.BOLD)
-        paint.textSize = 20f
+        paint.textSize = 19f
         paint.color = if (isHalf) AndroidColor.parseColor("#050505") else AndroidColor.parseColor("#B3AA99")
-        canvas.drawText("Half Day", toggleLeft + toggleW * 0.25f, toggleTop + 30f, paint)
+        canvas.drawText("Half Day", toggleLeft + toggleW * 0.25f, toggleTop + 29f, paint)
 
         paint.color = if (!isHalf) AndroidColor.parseColor("#050505") else AndroidColor.parseColor("#B3AA99")
-        canvas.drawText("Full Day", toggleLeft + toggleW * 0.75f, toggleTop + 30f, paint)
+        canvas.drawText("Full Day", toggleLeft + toggleW * 0.75f, toggleTop + 29f, paint)
     }
 
     private fun drawCashCountCard(
@@ -322,8 +306,7 @@ object LedgerImageExporter {
         rect: RectF,
         ledger: DailyLedger,
         serif: Typeface,
-        sans: Typeface,
-        wideMode: Boolean
+        sans: Typeface
     ) {
         drawLuxuryCard(canvas, rect, 24f)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -333,16 +316,9 @@ object LedgerImageExporter {
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.LEFT
         paint.typeface = Typeface.create(serif, Typeface.BOLD)
-        paint.textSize = 32f
+        paint.textSize = 33f
         paint.color = AndroidColor.parseColor("#F6F2EA")
         canvas.drawText("Cash Count", rect.left + 82f, rect.top + 56f, paint)
-
-        // Salesman name pill on top-right of Cash Count card
-        paint.textAlign = Paint.Align.RIGHT
-        paint.typeface = Typeface.create(sans, Typeface.BOLD)
-        paint.textSize = 20f
-        paint.color = AndroidColor.parseColor("#F3D078")
-        canvas.drawText(ledger.salesmanName, rect.right - 20f, rect.top + 54f, paint)
 
         val cashRows = listOf(
             Triple("500", "x ${ledger.count500}", ledger.value500.toString()),
@@ -355,8 +331,8 @@ object LedgerImageExporter {
             Triple("Other", "+", ledger.otherAmount.toString())
         )
 
-        var yCursor = rect.top + 112f
-        val lineStart = if (wideMode) rect.left + 260f else rect.left + 178f
+        var yCursor = rect.top + 116f
+        val lineStart = rect.left + 178f
         val lineEnd = rect.right - 115f
 
         cashRows.forEach { (denom, mult, value) ->
@@ -390,11 +366,11 @@ object LedgerImageExporter {
             paint.color = AndroidColor.parseColor("#F3D078")
             canvas.drawText(value, rect.right - 26f, yCursor, paint)
 
-            yCursor += 54f
+            yCursor += 56f
         }
 
-        // Total Bar
-        val totalRect = RectF(rect.left + 18f, rect.bottom - 82f, rect.right - 18f, rect.bottom - 18f)
+        // Total Cash Bar
+        val totalRect = RectF(rect.left + 18f, rect.bottom - 86f, rect.right - 18f, rect.bottom - 18f)
         drawTintedTotalBar(
             canvas,
             totalRect,
@@ -405,14 +381,14 @@ object LedgerImageExporter {
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.LEFT
         paint.typeface = Typeface.create(sans, Typeface.BOLD)
-        paint.textSize = 28f
+        paint.textSize = 27f
         paint.color = AndroidColor.parseColor("#F6F2EA")
-        canvas.drawText("Total", totalRect.left + 20f, totalRect.bottom - 21f, paint)
+        canvas.drawText("Total Cash", totalRect.left + 20f, totalRect.bottom - 23f, paint)
 
         paint.textAlign = Paint.Align.RIGHT
         paint.textSize = 34f
         paint.color = AndroidColor.parseColor("#F3D078")
-        canvas.drawText("₹ ${ledger.totalCash}", totalRect.right - 20f, totalRect.bottom - 19f, paint)
+        canvas.drawText("₹ ${ledger.totalCash}", totalRect.right - 20f, totalRect.bottom - 21f, paint)
     }
 
     private fun drawKharchaCard(
@@ -425,28 +401,20 @@ object LedgerImageExporter {
         drawLuxuryCard(canvas, rect, 24f)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-        drawReceiptBadge(canvas, rect.left + 44f, rect.top + 52f)
+        drawReceiptBadge(canvas, rect.left + 40f, rect.top + 48f)
 
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.LEFT
         paint.typeface = Typeface.create(serif, Typeface.BOLD)
-        paint.textSize = 27f
+        paint.textSize = 24f
         paint.color = AndroidColor.parseColor("#F6F2EA")
-        canvas.drawText("Aaj Ka", rect.left + 82f, rect.top + 44f, paint)
-        paint.color = AndroidColor.parseColor("#F3D078")
-        canvas.drawText("Kharcha", rect.left + 82f, rect.top + 74f, paint)
+        canvas.drawText("Aaj Ka Kharcha", rect.left + 74f, rect.top + 55f, paint)
 
-        // Salesman name & Tamil label on right
         paint.textAlign = Paint.Align.RIGHT
-        paint.typeface = Typeface.create(sans, Typeface.BOLD)
-        paint.textSize = 19f
-        paint.color = AndroidColor.parseColor("#F3D078")
-        canvas.drawText(ledger.salesmanName, rect.right - 20f, rect.top + 42f, paint)
-
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        paint.textSize = 21f
-        paint.color = AndroidColor.parseColor("#D4AF37")
-        canvas.drawText("( செலவு )", rect.right - 20f, rect.top + 72f, paint)
+        paint.textSize = 22f
+        paint.color = AndroidColor.parseColor("#F3D078")
+        canvas.drawText("(செலவு)", rect.right - 20f, rect.top + 55f, paint)
 
         var kCursor = rect.top + 122f
         if (ledger.kharchaItems.isEmpty()) {
@@ -454,7 +422,7 @@ object LedgerImageExporter {
             paint.typeface = Typeface.create(sans, Typeface.NORMAL)
             paint.textSize = 23f
             paint.color = AndroidColor.parseColor("#7D7465")
-            canvas.drawText("No expenses", rect.centerX(), kCursor + 36f, paint)
+            canvas.drawText("No expenses", rect.centerX(), rect.centerY() - 10f, paint)
         } else {
             ledger.kharchaItems.forEach { item ->
                 paint.style = Paint.Style.FILL
@@ -478,8 +446,8 @@ object LedgerImageExporter {
             }
         }
 
-        // Kharcha Total Bar
-        val totalRect = RectF(rect.left + 18f, rect.bottom - 82f, rect.right - 18f, rect.bottom - 18f)
+        // Total Kharcha Bar
+        val totalRect = RectF(rect.left + 18f, rect.bottom - 86f, rect.right - 18f, rect.bottom - 18f)
         drawTintedTotalBar(
             canvas,
             totalRect,
@@ -490,98 +458,14 @@ object LedgerImageExporter {
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.LEFT
         paint.typeface = Typeface.create(sans, Typeface.BOLD)
-        paint.textSize = 28f
+        paint.textSize = 27f
         paint.color = AndroidColor.parseColor("#F6F2EA")
-        canvas.drawText("Total", totalRect.left + 20f, totalRect.bottom - 21f, paint)
+        canvas.drawText("Total Kharcha", totalRect.left + 20f, totalRect.bottom - 23f, paint)
 
         paint.textAlign = Paint.Align.RIGHT
         paint.textSize = 34f
         paint.color = AndroidColor.parseColor("#FF5252")
-        canvas.drawText("₹ ${ledger.totalKharcha}", totalRect.right - 20f, totalRect.bottom - 19f, paint)
-    }
-
-    private fun drawGrandTotalCard(
-        canvas: Canvas,
-        rect: RectF,
-        totalCash: Int,
-        totalKharcha: Int,
-        grandBalance: Int,
-        serif: Typeface,
-        sans: Typeface
-    ) {
-        drawLuxuryCard(canvas, rect, 26f)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-
-        paint.style = Paint.Style.FILL
-        paint.textAlign = Paint.Align.CENTER
-        paint.typeface = Typeface.create(serif, Typeface.BOLD)
-        paint.textSize = 34f
-        paint.color = AndroidColor.parseColor("#F3D078")
-        canvas.drawText("Grand Total", rect.centerX(), rect.top + 48f, paint)
-
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 1.5f
-        paint.color = AndroidColor.parseColor("#7D5F24")
-        canvas.drawLine(rect.left + 48f, rect.top + 37f, rect.centerX() - 130f, rect.top + 37f, paint)
-        canvas.drawLine(rect.centerX() + 130f, rect.top + 37f, rect.right - 48f, rect.top + 37f, paint)
-
-        val colW = rect.width() / 3f
-        canvas.drawLine(rect.left + colW, rect.top + 74f, rect.left + colW, rect.bottom - 24f, paint)
-        canvas.drawLine(rect.left + colW * 2f, rect.top + 74f, rect.left + colW * 2f, rect.bottom - 24f, paint)
-
-        drawGrandCol(
-            canvas = canvas,
-            centerX = rect.left + colW * 0.5f,
-            labelY = rect.top + 108f,
-            valueY = rect.top + 162f,
-            label = "Total Cash",
-            value = "₹ $totalCash",
-            valueColor = AndroidColor.parseColor("#5AD068"),
-            sans = sans
-        )
-        drawGrandCol(
-            canvas = canvas,
-            centerX = rect.left + colW * 1.5f,
-            labelY = rect.top + 108f,
-            valueY = rect.top + 162f,
-            label = "Total Kharcha",
-            value = "₹ $totalKharcha",
-            valueColor = AndroidColor.parseColor("#FF5252"),
-            sans = sans
-        )
-        drawGrandCol(
-            canvas = canvas,
-            centerX = rect.left + colW * 2.5f,
-            labelY = rect.top + 108f,
-            valueY = rect.top + 162f,
-            label = "Grand Total",
-            value = "₹ $grandBalance",
-            valueColor = if (grandBalance >= 0) AndroidColor.parseColor("#F3D078") else AndroidColor.parseColor("#E68A3E"),
-            sans = sans
-        )
-    }
-
-    private fun drawGrandCol(
-        canvas: Canvas,
-        centerX: Float,
-        labelY: Float,
-        valueY: Float,
-        label: String,
-        value: String,
-        valueColor: Int,
-        sans: Typeface
-    ) {
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        paint.textAlign = Paint.Align.CENTER
-        paint.typeface = Typeface.create(sans, Typeface.NORMAL)
-        paint.textSize = 23f
-        paint.color = AndroidColor.parseColor("#B3AA99")
-        canvas.drawText(label, centerX, labelY, paint)
-
-        paint.typeface = Typeface.create(sans, Typeface.BOLD)
-        paint.textSize = 38f
-        paint.color = valueColor
-        canvas.drawText(value, centerX, valueY, paint)
+        canvas.drawText("₹ ${ledger.totalKharcha}", totalRect.right - 20f, totalRect.bottom - 21f, paint)
     }
 
     private fun drawHeader(canvas: Canvas, serif: Typeface, sans: Typeface) {

@@ -617,39 +617,65 @@ private fun DayTypeTogglePill(
 fun AddSalesmanButtonRow(
     onClick: () -> Unit
 ) {
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.Start
+            .padding(horizontal = 12.dp)
     ) {
         Surface(
             onClick = onClick,
-            shape = RoundedCornerShape(14.dp),
-            color = CardElevated,
-            border = BorderStroke(1.1.dp, GoldRich),
+            shape = RoundedCornerShape(18.dp),
+            color = CardElevated.copy(alpha = 0.7f),
             modifier = Modifier
+                .fillMaxWidth()
                 .minimumInteractiveComponentSize()
                 .testTag("add_salesman_button")
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
             ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = null,
-                    tint = GoldBright,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = stringResource(R.string.btn_add_salesman),
-                    color = GoldBright,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
-                )
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    drawRoundRect(
+                        color = GoldBorderSubtle.copy(alpha = 0.85f),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = 2.5f,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
+                        ),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(18.dp.toPx(), 18.dp.toPx())
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .border(1.4.dp, GoldBright, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                            tint = GoldBright,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.btn_add_salesman),
+                        color = GoldBright,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
@@ -895,9 +921,9 @@ fun AajKaKharchaCard(
                     )
                 }
                 Text(
-                    text = stringResource(R.string.label_kharcha_tamil),
-                    color = GoldRich,
-                    fontSize = 10.5.sp,
+                    text = "(செலவு)",
+                    color = GoldBright,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1
                 )

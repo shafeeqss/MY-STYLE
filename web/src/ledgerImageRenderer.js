@@ -64,28 +64,37 @@ export function renderMultiSalesmanCanvas(dateKey, salesmanLedgers) {
       ? salesmanLedgers
       : [createEmptyLedger(dateKey || todayKey())];
 
-  const headerAndTitleHeight = 384;
-  const salesmanBoxHeight = 166;
-  const salesmanGap = 18;
+  const combinedCashLedger = {
+    entryKey: `combined_${dateKey}`,
+    dateKey: dateKey || entries[0].dateKey,
+    displayDate: entries[0].displayDate,
+    salesmanId: 'combined',
+    salesmanName: '',
+    joinTime: '',
+    dayType: 'FULL',
+    count500: entries.reduce((s, e) => s + (Number(e.count500) || 0), 0),
+    count200: entries.reduce((s, e) => s + (Number(e.count200) || 0), 0),
+    count100: entries.reduce((s, e) => s + (Number(e.count100) || 0), 0),
+    count50: entries.reduce((s, e) => s + (Number(e.count50) || 0), 0),
+    count20: entries.reduce((s, e) => s + (Number(e.count20) || 0), 0),
+    count10: entries.reduce((s, e) => s + (Number(e.count10) || 0), 0),
+    coinAmount: entries.reduce((s, e) => s + (Number(e.coinAmount) || 0), 0),
+    otherAmount: entries.reduce((s, e) => s + (Number(e.otherAmount) || 0), 0),
+    kharchaItems: entries.flatMap((e) => e.kharchaItems || []),
+  };
+
+  const headerAndTitleHeight = 376;
+  const salesmanPairs = chunkPairs(entries);
+  const salesmanRowHeight = 204;
+  const salesmanRowGap = 18;
   const allSalesmenHeight =
-    entries.length * salesmanBoxHeight + Math.max(0, entries.length - 1) * salesmanGap;
+    salesmanPairs.length * salesmanRowHeight +
+    Math.max(0, salesmanPairs.length - 1) * salesmanRowGap;
 
-  const cashPairs = chunkPairs(entries);
-  const cashCardHeight = 640;
-  const cardRowGap = 20;
-  const cashSectionHeight =
-    cashPairs.length * cashCardHeight + Math.max(0, cashPairs.length - 1) * cardRowGap;
-
-  const kharchaPairs = chunkPairs(entries);
-  const kharchaRowHeights = kharchaPairs.map((pair) => {
-    const maxItems = Math.max(0, ...pair.map((p) => (p.kharchaItems || []).length));
-    return 210 + Math.max(3, maxItems) * 58;
-  });
-  const kharchaSectionHeight =
-    kharchaRowHeights.reduce((s, h) => s + h, 0) +
-    Math.max(0, kharchaPairs.length - 1) * cardRowGap;
-
-  const grandTotalHeight = 196;
+  const cashHeight = 660;
+  const kharchaContentHeight =
+    220 + Math.max(4, combinedCashLedger.kharchaItems.length) * 58;
+  const mainGridHeight = Math.max(cashHeight, kharchaContentHeight);
   const footerHeight = 136;
 
   const canvasHeight = Math.max(
@@ -93,12 +102,8 @@ export function renderMultiSalesmanCanvas(dateKey, salesmanLedgers) {
     Math.round(
       headerAndTitleHeight +
         allSalesmenHeight +
-        26 +
-        cashSectionHeight +
-        26 +
-        kharchaSectionHeight +
-        26 +
-        grandTotalHeight +
+        24 +
+        mainGridHeight +
         footerHeight
     )
   );
@@ -181,78 +186,41 @@ export function renderMultiSalesmanCanvas(dateKey, salesmanLedgers) {
   ctx.textAlign = 'center';
   ctx.font = '700 68px "Playfair Display", Georgia, serif';
   ctx.fillStyle = '#F3D078';
-  ctx.fillText('Hisaab Kitaab', CANVAS_WIDTH / 2, 304);
+  ctx.fillText('Hisaab Kitaab', CANVAS_WIDTH / 2, 300);
 
   ctx.font = '500 22px "Plus Jakarta Sans", sans-serif';
   ctx.fillStyle = '#B3AA99';
-  ctx.fillText('DAILY SALES & EXPENSE LEDGER', CANVAS_WIDTH / 2, 352);
+  ctx.fillText('DAILY SALES & EXPENSE LEDGER', CANVAS_WIDTH / 2, 346);
 
   ctx.strokeStyle = '#8E6E2E';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(82, 344);
-  ctx.lineTo(280, 344);
-  ctx.moveTo(CANVAS_WIDTH - 280, 344);
-  ctx.lineTo(CANVAS_WIDTH - 82, 344);
+  ctx.moveTo(82, 338);
+  ctx.lineTo(280, 338);
+  ctx.moveTo(CANVAS_WIDTH - 280, 338);
+  ctx.lineTo(CANVAS_WIDTH - 82, 338);
   ctx.stroke();
 
-  // 4. Stacked Salesman Boxes (NO Edit button, NO + Add Salesman button)
+  // 4. All Salesman Boxes at Top (2 per row, or full width if 1; NO Edit, NO Add Salesman)
   let yCursor = headerAndTitleHeight;
-  entries.forEach((entry) => {
-    drawSalesmanBox(ctx, 64, yCursor, CANVAS_WIDTH - 128, salesmanBoxHeight, entry);
-    yCursor += salesmanBoxHeight + salesmanGap;
-  });
-  yCursor += 8;
-
-  // 5. Cash Count Cards (Separate per salesman)
-  cashPairs.forEach((pair) => {
+  salesmanPairs.forEach((pair) => {
     if (pair.length === 1) {
-      drawCashCountCard(ctx, 64, yCursor, CANVAS_WIDTH - 128, cashCardHeight, pair[0], true);
+      drawSalesmanBox(ctx, 64, yCursor, CANVAS_WIDTH - 128, salesmanRowHeight, pair[0], false);
     } else {
-      drawCashCountCard(ctx, 64, yCursor, 464, cashCardHeight, pair[0], false);
-      drawCashCountCard(ctx, 552, yCursor, CANVAS_WIDTH - 616, cashCardHeight, pair[1], false);
+      drawSalesmanBox(ctx, 64, yCursor, 464, salesmanRowHeight, pair[0], true);
+      drawSalesmanBox(ctx, 552, yCursor, CANVAS_WIDTH - 616, salesmanRowHeight, pair[1], true);
     }
-    yCursor += cashCardHeight + cardRowGap;
+    yCursor += salesmanRowHeight + salesmanRowGap;
   });
   yCursor += 6;
 
-  // 6. Aaj Ka Kharcha Cards (Separate per salesman)
-  kharchaPairs.forEach((pair, idx) => {
-    const rowH = kharchaRowHeights[idx];
-    if (pair.length === 1) {
-      drawKharchaCard(ctx, 64, yCursor, CANVAS_WIDTH - 128, rowH, pair[0]);
-    } else {
-      drawKharchaCard(ctx, 64, yCursor, 464, rowH, pair[0]);
-      drawKharchaCard(ctx, 552, yCursor, CANVAS_WIDTH - 616, rowH, pair[1]);
-    }
-    yCursor += rowH + cardRowGap;
-  });
-  yCursor += 6;
+  // 5. Only ONE Cash Count Card on Left & ONE Aaj Ka Kharcha (செலவு) Card on Right
+  // NO salesman names inside them, NO Grand Total, NO Summary
+  drawCashCountCard(ctx, 64, yCursor, 464, mainGridHeight, combinedCashLedger);
+  drawKharchaCard(ctx, 552, yCursor, CANVAS_WIDTH - 616, mainGridHeight, combinedCashLedger);
 
-  // 7. Combined Grand Total Card (No Summary Card)
-  const combined = entries.reduce(
-    (acc, item) => {
-      const t = computeTotals(item);
-      acc.totalCash += t.totalCash;
-      acc.totalKharcha += t.totalKharcha;
-      return acc;
-    },
-    { totalCash: 0, totalKharcha: 0 }
-  );
-  const grandBalance = combined.totalCash - combined.totalKharcha;
-  drawGrandTotalCard(
-    ctx,
-    64,
-    yCursor,
-    CANVAS_WIDTH - 128,
-    grandTotalHeight,
-    combined.totalCash,
-    combined.totalKharcha,
-    grandBalance
-  );
-
-  // 8. Footer
-  const footerDividerY = yCursor + grandTotalHeight + 38;
+  // 6. Footer
+  const footerDividerY = yCursor + mainGridHeight + 42;
   drawGlowDivider(ctx, footerDividerY, 160, CANVAS_WIDTH - 160);
   ctx.textAlign = 'center';
   ctx.font = '500 27px "Plus Jakarta Sans", sans-serif';
@@ -262,14 +230,15 @@ export function renderMultiSalesmanCanvas(dateKey, salesmanLedgers) {
   return canvas;
 }
 
-function drawSalesmanBox(ctx, x, y, w, h, ledger) {
+function drawSalesmanBox(ctx, x, y, w, h, ledger, compact) {
   drawLuxuryCard(ctx, x, y, w, h, 24);
 
-  const avatarCx = x + 68;
-  const avatarCy = y + 74;
+  const avatarCx = x + (compact ? 52 : 68);
+  const avatarCy = y + 68;
+  const avatarR = compact ? 34 : 40;
   ctx.fillStyle = '#1D160B';
   ctx.beginPath();
-  ctx.arc(avatarCx, avatarCy, 42, 0, Math.PI * 2);
+  ctx.arc(avatarCx, avatarCy, avatarR, 0, Math.PI * 2);
   ctx.fill();
   ctx.strokeStyle = '#D4AF37';
   ctx.lineWidth = 3;
@@ -277,48 +246,52 @@ function drawSalesmanBox(ctx, x, y, w, h, ledger) {
 
   ctx.fillStyle = '#F3D078';
   ctx.beginPath();
-  ctx.arc(avatarCx, avatarCy - 11, 12, 0, Math.PI * 2);
+  ctx.arc(avatarCx, avatarCy - 9, compact ? 10 : 12, 0, Math.PI * 2);
   ctx.fill();
   ctx.beginPath();
-  ctx.arc(avatarCx, avatarCy + 22, 22, Math.PI, 0);
+  ctx.arc(avatarCx, avatarCy + 19, compact ? 18 : 22, Math.PI, 0);
   ctx.fill();
 
+  const nameX = avatarCx + avatarR + 16;
   ctx.textAlign = 'left';
-  ctx.font = '500 22px "Plus Jakarta Sans", sans-serif';
+  ctx.font = `500 ${compact ? 18 : 21}px "Plus Jakarta Sans", sans-serif`;
   ctx.fillStyle = '#D4AF37';
-  ctx.fillText('Salesman', x + 132, y + 56);
+  ctx.fillText('Salesman', nameX, y + 48);
 
-  ctx.font = '700 35px "Plus Jakarta Sans", sans-serif';
+  const rawName = ledger.salesmanName || 'HALEED';
+  const maxLen = compact ? 10 : 18;
+  const truncatedName = rawName.length > maxLen ? `${rawName.slice(0, maxLen - 1)}…` : rawName;
+  ctx.font = `700 ${compact ? 28 : 34}px "Plus Jakarta Sans", sans-serif`;
   ctx.fillStyle = '#F6F2EA';
-  ctx.fillText(ledger.salesmanName || 'HALEED', x + 132, y + 104);
+  ctx.fillText(truncatedName, nameX, y + 88);
 
-  const metaX = x + 510;
-  ctx.font = '400 19px "Plus Jakarta Sans", sans-serif';
+  const metaX = compact ? x + 286 : x + 510;
+  ctx.font = '400 17px "Plus Jakarta Sans", sans-serif';
   ctx.fillStyle = '#9C8F78';
-  ctx.fillText('Join Time', metaX, y + 42);
-  ctx.font = '700 25px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('Join Time', metaX, y + 40);
+  ctx.font = `700 ${compact ? 21 : 24}px "Plus Jakarta Sans", sans-serif`;
   ctx.fillStyle = '#F6F2EA';
-  ctx.fillText(ledger.joinTime || '11:28 AM', metaX, y + 70);
+  ctx.fillText(ledger.joinTime || '11:28 AM', metaX, y + 66);
 
-  ctx.font = '400 19px "Plus Jakarta Sans", sans-serif';
+  ctx.font = '400 17px "Plus Jakarta Sans", sans-serif';
   ctx.fillStyle = '#9C8F78';
-  ctx.fillText('Date', metaX, y + 104);
-  ctx.font = '700 25px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('Date', metaX, y + 96);
+  ctx.font = `700 ${compact ? 20 : 24}px "Plus Jakarta Sans", sans-serif`;
   ctx.fillStyle = '#F6F2EA';
-  ctx.fillText(ledger.displayDate || ledger.dateKey, metaX, y + 132);
+  ctx.fillText(ledger.displayDate || ledger.dateKey, metaX, y + 122);
 
-  // Half Day / Full Day Toggle Pill
-  const toggleW = 240;
-  const toggleH = 46;
-  const toggleLeft = x + w - 22 - toggleW;
-  const toggleTop = y + (h - toggleH) / 2;
+  // Half Day / Full Day Toggle Pill centered at bottom inside the box
+  const toggleW = 248;
+  const toggleH = 44;
+  const toggleLeft = x + (w - toggleW) / 2;
+  const toggleTop = y + h - toggleH - 18;
 
   ctx.fillStyle = '#18130B';
-  drawRoundRect(ctx, toggleLeft, toggleTop, toggleW, toggleH, 23);
+  drawRoundRect(ctx, toggleLeft, toggleTop, toggleW, toggleH, 22);
   ctx.fill();
   ctx.strokeStyle = '#8E6E2E';
   ctx.lineWidth = 1.6;
-  drawRoundRect(ctx, toggleLeft, toggleTop, toggleW, toggleH, 23);
+  drawRoundRect(ctx, toggleLeft, toggleTop, toggleW, toggleH, 22);
   ctx.stroke();
 
   const isHalf = ledger.dayType === 'HALF';
@@ -328,19 +301,19 @@ function drawSalesmanBox(ctx, x, y, w, h, ledger) {
   activeGrad.addColorStop(0, '#C89D3C');
   activeGrad.addColorStop(1, '#F3D078');
   ctx.fillStyle = activeGrad;
-  drawRoundRect(ctx, activeX, toggleTop + 3, activeW, toggleH - 6, 20);
+  drawRoundRect(ctx, activeX, toggleTop + 3, activeW, toggleH - 6, 19);
   ctx.fill();
 
   ctx.textAlign = 'center';
-  ctx.font = '700 20px "Plus Jakarta Sans", sans-serif';
+  ctx.font = '700 19px "Plus Jakarta Sans", sans-serif';
   ctx.fillStyle = isHalf ? '#050505' : '#B3AA99';
-  ctx.fillText('Half Day', toggleLeft + toggleW * 0.25, toggleTop + 30);
+  ctx.fillText('Half Day', toggleLeft + toggleW * 0.25, toggleTop + 29);
 
   ctx.fillStyle = !isHalf ? '#050505' : '#B3AA99';
-  ctx.fillText('Full Day', toggleLeft + toggleW * 0.75, toggleTop + 30);
+  ctx.fillText('Full Day', toggleLeft + toggleW * 0.75, toggleTop + 29);
 }
 
-function drawCashCountCard(ctx, x, y, w, h, ledger, wideMode) {
+function drawCashCountCard(ctx, x, y, w, h, ledger) {
   drawLuxuryCard(ctx, x, y, w, h, 24);
   const { totalCash } = computeTotals(ledger);
 
@@ -357,14 +330,9 @@ function drawCashCountCard(ctx, x, y, w, h, ledger, wideMode) {
   ctx.fillText('₹', x + 44, y + 55);
 
   ctx.textAlign = 'left';
-  ctx.font = '700 32px "Playfair Display", Georgia, serif';
+  ctx.font = '700 33px "Playfair Display", Georgia, serif';
   ctx.fillStyle = '#F6F2EA';
   ctx.fillText('Cash Count', x + 82, y + 56);
-
-  ctx.textAlign = 'right';
-  ctx.font = '700 20px "Plus Jakarta Sans", sans-serif';
-  ctx.fillStyle = '#F3D078';
-  ctx.fillText(ledger.salesmanName, x + w - 20, y + 54);
 
   const cashRows = [
     ['500', `x ${ledger.count500}`, String((Number(ledger.count500) || 0) * 500)],
@@ -377,8 +345,8 @@ function drawCashCountCard(ctx, x, y, w, h, ledger, wideMode) {
     ['Other', '+', String(ledger.otherAmount || 0)],
   ];
 
-  let yCursor = y + 112;
-  const lineStart = wideMode ? x + 260 : x + 178;
+  let yCursor = y + 116;
+  const lineStart = x + 178;
   const lineEnd = x + w - 115;
 
   cashRows.forEach(([denom, mult, val]) => {
@@ -405,19 +373,19 @@ function drawCashCountCard(ctx, x, y, w, h, ledger, wideMode) {
     ctx.font = '700 25px "Plus Jakarta Sans", sans-serif';
     ctx.fillStyle = '#F3D078';
     ctx.fillText(val, x + w - 26, yCursor);
-    yCursor += 54;
+    yCursor += 56;
   });
 
-  drawTintedTotalBar(ctx, x + 18, y + h - 82, w - 36, 64, '#231C0F', '#352812', '#9C7B32');
+  drawTintedTotalBar(ctx, x + 18, y + h - 86, w - 36, 68, '#231C0F', '#352812', '#9C7B32');
   ctx.textAlign = 'left';
-  ctx.font = '700 28px "Plus Jakarta Sans", sans-serif';
+  ctx.font = '700 27px "Plus Jakarta Sans", sans-serif';
   ctx.fillStyle = '#F6F2EA';
-  ctx.fillText('Total', x + 38, y + h - 39);
+  ctx.fillText('Total Cash', x + 38, y + h - 41);
 
   ctx.textAlign = 'right';
   ctx.font = '700 34px "Plus Jakarta Sans", sans-serif';
   ctx.fillStyle = '#F3D078';
-  ctx.fillText(`₹ ${totalCash}`, x + w - 38, y + h - 37);
+  ctx.fillText(`₹ ${totalCash}`, x + w - 38, y + h - 39);
 }
 
 function drawKharchaCard(ctx, x, y, w, h, ledger) {
@@ -427,7 +395,7 @@ function drawKharchaCard(ctx, x, y, w, h, ledger) {
 
   ctx.fillStyle = '#2A2111';
   ctx.beginPath();
-  ctx.arc(x + 44, y + 52, 22, 0, Math.PI * 2);
+  ctx.arc(x + 40, y + 48, 22, 0, Math.PI * 2);
   ctx.fill();
   ctx.strokeStyle = '#D4AF37';
   ctx.lineWidth = 2;
@@ -435,30 +403,24 @@ function drawKharchaCard(ctx, x, y, w, h, ledger) {
   ctx.fillStyle = '#F3D078';
   ctx.textAlign = 'center';
   ctx.font = '700 20px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText('≡', x + 44, y + 59);
+  ctx.fillText('≡', x + 40, y + 55);
 
   ctx.textAlign = 'left';
-  ctx.font = '700 27px "Playfair Display", Georgia, serif';
+  ctx.font = '700 24px "Playfair Display", Georgia, serif';
   ctx.fillStyle = '#F6F2EA';
-  ctx.fillText('Aaj Ka', x + 82, y + 44);
-  ctx.fillStyle = '#F3D078';
-  ctx.fillText('Kharcha', x + 82, y + 74);
+  ctx.fillText('Aaj Ka Kharcha', x + 74, y + 55);
 
   ctx.textAlign = 'right';
-  ctx.font = '700 19px "Plus Jakarta Sans", sans-serif';
+  ctx.font = '500 22px "Plus Jakarta Sans", sans-serif';
   ctx.fillStyle = '#F3D078';
-  ctx.fillText(ledger.salesmanName, x + w - 20, y + 42);
-
-  ctx.font = '500 21px "Plus Jakarta Sans", sans-serif';
-  ctx.fillStyle = '#D4AF37';
-  ctx.fillText('( செலவு )', x + w - 20, y + 72);
+  ctx.fillText('(செலவு)', x + w - 20, y + 55);
 
   let kCursor = y + 122;
   if (kharchaItems.length === 0) {
     ctx.textAlign = 'center';
     ctx.font = '400 23px "Plus Jakarta Sans", sans-serif';
     ctx.fillStyle = '#7D7465';
-    ctx.fillText('No expenses', x + w / 2, kCursor + 36);
+    ctx.fillText('No expenses', x + w / 2, y + h / 2 - 10);
   } else {
     kharchaItems.forEach((item) => {
       ctx.textAlign = 'left';
@@ -481,58 +443,16 @@ function drawKharchaCard(ctx, x, y, w, h, ledger) {
     });
   }
 
-  drawTintedTotalBar(ctx, x + 18, y + h - 82, w - 36, 64, '#241010', '#351616', '#8A3A3A');
+  drawTintedTotalBar(ctx, x + 18, y + h - 86, w - 36, 68, '#241010', '#351616', '#8A3A3A');
   ctx.textAlign = 'left';
-  ctx.font = '700 28px "Plus Jakarta Sans", sans-serif';
+  ctx.font = '700 27px "Plus Jakarta Sans", sans-serif';
   ctx.fillStyle = '#F6F2EA';
-  ctx.fillText('Total', x + 38, y + h - 39);
+  ctx.fillText('Total Kharcha', x + 38, y + h - 41);
 
   ctx.textAlign = 'right';
   ctx.font = '700 34px "Plus Jakarta Sans", sans-serif';
   ctx.fillStyle = '#FF5252';
-  ctx.fillText(`₹ ${totalKharcha}`, x + w - 38, y + h - 37);
-}
-
-function drawGrandTotalCard(ctx, x, y, w, h, totalCash, totalKharcha, grandBalance) {
-  drawLuxuryCard(ctx, x, y, w, h, 26);
-
-  ctx.textAlign = 'center';
-  ctx.font = '700 34px "Playfair Display", Georgia, serif';
-  ctx.fillStyle = '#F3D078';
-  ctx.fillText('Grand Total', x + w / 2, y + 48);
-
-  ctx.strokeStyle = '#7D5F24';
-  ctx.lineWidth = 1.5;
-  const colW = w / 3;
-  ctx.beginPath();
-  ctx.moveTo(x + 48, y + 37);
-  ctx.lineTo(x + w / 2 - 130, y + 37);
-  ctx.moveTo(x + w / 2 + 130, y + 37);
-  ctx.lineTo(x + w - 48, y + 37);
-  ctx.moveTo(x + colW, y + 74);
-  ctx.lineTo(x + colW, y + h - 24);
-  ctx.moveTo(x + colW * 2, y + 74);
-  ctx.lineTo(x + colW * 2, y + h - 24);
-  ctx.stroke();
-
-  const cols = [
-    { cx: x + colW * 0.5, lbl: 'Total Cash', val: `₹ ${totalCash}`, color: '#5AD068' },
-    { cx: x + colW * 1.5, lbl: 'Total Kharcha', val: `₹ ${totalKharcha}`, color: '#FF5252' },
-    {
-      cx: x + colW * 2.5,
-      lbl: 'Grand Total',
-      val: `₹ ${grandBalance}`,
-      color: grandBalance >= 0 ? '#F3D078' : '#E68A3E',
-    },
-  ];
-  cols.forEach((col) => {
-    ctx.font = '500 23px "Plus Jakarta Sans", sans-serif';
-    ctx.fillStyle = '#B3AA99';
-    ctx.fillText(col.lbl, col.cx, y + 108);
-    ctx.font = '700 38px "Plus Jakarta Sans", sans-serif';
-    ctx.fillStyle = col.color;
-    ctx.fillText(col.val, col.cx, y + 162);
-  });
+  ctx.fillText(`₹ ${totalKharcha}`, x + w - 38, y + h - 39);
 }
 
 export async function renderLedgerPngBlob(dateKey, salesmanLedgers) {
