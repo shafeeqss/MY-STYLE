@@ -30,7 +30,7 @@ import java.io.FileOutputStream
 object LedgerImageExporter {
 
     private const val CANVAS_WIDTH = 1080
-    private const val BASE_HEIGHT = 1580
+    private const val BASE_HEIGHT = 1340
 
     fun renderLedgerBitmap(context: Context, ledger: DailyLedger): Bitmap {
         val extraRows = (ledger.kharchaItems.size - 4).coerceAtLeast(0)
@@ -246,15 +246,22 @@ object LedgerImageExporter {
         paint.color = AndroidColor.parseColor("#F3D078")
         canvas.drawText("₹ ${ledger.totalCash}", 490f, middleBottom - 39f, paint)
 
-        // Aaj Ka Kharcha Header
+        // Aaj Ka Kharcha Header + Tamil label on right side
         paint.textAlign = Paint.Align.LEFT
         paint.typeface = Typeface.create(serifTypeface, Typeface.BOLD)
-        paint.textSize = 32f
+        paint.textSize = 30f
         paint.color = AndroidColor.parseColor("#F6F2EA")
-        canvas.drawText("Aaj Ka", 648f, middleTop + 48f, paint)
+        canvas.drawText("Aaj Ka", 640f, middleTop + 48f, paint)
         paint.color = AndroidColor.parseColor("#F3D078")
-        canvas.drawText("Kharcha", 648f, middleTop + 82f, paint)
-        drawReceiptBadge(canvas, 600f, middleTop + 54f)
+        canvas.drawText("Kharcha", 640f, middleTop + 82f, paint)
+
+        paint.textAlign = Paint.Align.RIGHT
+        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        paint.textSize = 25f
+        paint.color = AndroidColor.parseColor("#D4AF37")
+        canvas.drawText("( செலவு )", rightCardRect.right - 22f, middleTop + 66f, paint)
+
+        drawReceiptBadge(canvas, 596f, middleTop + 54f)
 
         var kCursor = middleTop + 132f
         if (ledger.kharchaItems.isEmpty()) {
@@ -307,63 +314,8 @@ object LedgerImageExporter {
         paint.color = AndroidColor.parseColor("#FF5252")
         canvas.drawText("₹ ${ledger.totalKharcha}", rightCardRect.right - 36f, middleBottom - 39f, paint)
 
-        // 6. Summary Card
-        val summaryTop = middleBottom + 28f
-        val summaryBottom = summaryTop + 216f
-        val summaryRect = RectF(64f, summaryTop, CANVAS_WIDTH - 64f, summaryBottom)
-        drawLuxuryCard(canvas, summaryRect, 26f)
-
-        paint.style = Paint.Style.FILL
-        paint.textAlign = Paint.Align.CENTER
-        paint.typeface = Typeface.create(serifTypeface, Typeface.BOLD)
-        paint.textSize = 36f
-        paint.color = AndroidColor.parseColor("#F3D078")
-        canvas.drawText("Summary", CANVAS_WIDTH / 2f, summaryTop + 50f, paint)
-
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 1.5f
-        paint.color = AndroidColor.parseColor("#7D5F24")
-        canvas.drawLine(140f, summaryTop + 39f, 410f, summaryTop + 39f, paint)
-        canvas.drawLine(CANVAS_WIDTH - 410f, summaryTop + 39f, CANVAS_WIDTH - 140f, summaryTop + 39f, paint)
-
-        // Vertical separators
-        canvas.drawLine(378f, summaryTop + 76f, 378f, summaryBottom - 28f, paint)
-        canvas.drawLine(702f, summaryTop + 76f, 702f, summaryBottom - 28f, paint)
-
-        // Summary 3 columns
-        drawSummaryCol(
-            canvas = canvas,
-            centerX = 220f,
-            labelY = summaryTop + 116f,
-            valueY = summaryTop + 174f,
-            label = "Cash",
-            value = "₹ ${ledger.totalCash}",
-            valueColor = AndroidColor.parseColor("#5AD068"),
-            sans = sansTypeface
-        )
-        drawSummaryCol(
-            canvas = canvas,
-            centerX = 540f,
-            labelY = summaryTop + 116f,
-            valueY = summaryTop + 174f,
-            label = "Kharcha",
-            value = "${ledger.totalKharcha}",
-            valueColor = AndroidColor.parseColor("#FF5252"),
-            sans = sansTypeface
-        )
-        drawSummaryCol(
-            canvas = canvas,
-            centerX = 860f,
-            labelY = summaryTop + 116f,
-            valueY = summaryTop + 174f,
-            label = "Balance",
-            value = "${ledger.balance}",
-            valueColor = if (ledger.balance >= 0) AndroidColor.parseColor("#F3D078") else AndroidColor.parseColor("#E68A3E"),
-            sans = sansTypeface
-        )
-
-        // 7. Footer
-        val footerDividerY = summaryBottom + 42f
+        // 6. Footer (Summary Card is intentionally hidden in downloaded/shared PNG)
+        val footerDividerY = middleBottom + 44f
         drawGlowDivider(canvas, footerDividerY, 160f, CANVAS_WIDTH - 160f)
 
         paint.style = Paint.Style.FILL
@@ -700,15 +652,10 @@ object LedgerImageExporter {
             }
         }
 
-    fun launchShareIntent(context: Context, uri: Uri, ledger: DailyLedger) {
-        val shareText = "My Style Footwear - Hisaab Kitaab (${ledger.displayDate})\n" +
-            "Salesman: ${ledger.salesmanName}\n" +
-            "Cash: ₹${ledger.totalCash} | Kharcha: ₹${ledger.totalKharcha} | Balance: ₹${ledger.balance}"
-
+    fun launchShareIntent(context: Context, uri: Uri) {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, shareText)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val chooser = Intent.createChooser(intent, "Share Hisaab Image")

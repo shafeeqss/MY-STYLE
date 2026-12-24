@@ -29,6 +29,12 @@ data class KharchaItem(
     val iconType: KharchaIconType = KharchaIconType.OTHER
 )
 
+@Entity(tableName = "salesmen")
+data class SalesmanEntity(
+    @PrimaryKey val name: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
 @Entity(tableName = "daily_ledgers")
 data class DailyLedgerEntity(
     @PrimaryKey val dateKey: String,

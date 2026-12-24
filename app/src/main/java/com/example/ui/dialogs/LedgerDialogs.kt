@@ -64,6 +64,7 @@ import androidx.compose.ui.window.Dialog
 import com.example.data.DailyLedger
 import com.example.data.KharchaIconType
 import com.example.data.KharchaItem
+import com.example.data.SalesmanEntity
 import com.example.ui.CashRowType
 import com.example.ui.theme.CardBlackBottom
 import com.example.ui.theme.CardElevated
@@ -95,12 +96,99 @@ private fun luxuryTextFieldColors() = OutlinedTextFieldDefaults.colors(
     cursorColor = GoldBright
 )
 
+@Composable
+fun AddSalesmanDialog(
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = CardElevated,
+            border = BorderStroke(1.2.dp, GoldRich)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Add Salesman",
+                        fontFamily = LuxurySerifFont,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 20.sp,
+                        color = GoldBright
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = TextSecondary
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Enter Salesman Name") },
+                    singleLine = true,
+                    colors = luxuryTextFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("new_salesman_name_input")
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        border = BorderStroke(1.dp, GoldBorderSubtle),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Cancel", color = TextSecondary)
+                    }
+                    Button(
+                        onClick = {
+                            if (name.trim().isNotEmpty()) {
+                                onSave(name.trim())
+                            }
+                        },
+                        enabled = name.trim().isNotEmpty(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = GoldBright,
+                            contentColor = ObsidianBlack
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("save_new_salesman_button")
+                    ) {
+                        Text("Save", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditSalesmanDialog(
     initialName: String,
     initialJoinTime: String,
     initialDateKey: String,
+    salesmen: List<SalesmanEntity> = emptyList(),
+    onDeleteSalesman: (String) -> Unit = {},
     onDismiss: () -> Unit,
     onSave: (name: String, joinTime: String, dateKey: String) -> Unit
 ) {
@@ -141,6 +229,61 @@ fun EditSalesmanDialog(
                             contentDescription = "Close",
                             tint = TextSecondary
                         )
+                    }
+                }
+
+                if (salesmen.isNotEmpty()) {
+                    Text(
+                        text = "Saved Salesmen",
+                        fontSize = 11.5.sp,
+                        color = TextSecondary
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        salesmen.forEach { item ->
+                            val selected = name.equals(item.name, ignoreCase = true)
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) GoldBright else GoldBadgeBg)
+                                    .border(1.dp, GoldBorderSubtle, RoundedCornerShape(10.dp)),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clickable { name = item.name }
+                                        .padding(start = 10.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    Text(
+                                        text = item.name,
+                                        color = if (selected) ObsidianBlack else GoldBright,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(CircleShape)
+                                        .clickable { onDeleteSalesman(item.name) }
+                                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Delete salesman",
+                                        tint = if (selected) ObsidianBlack else CrimsonSoft,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 

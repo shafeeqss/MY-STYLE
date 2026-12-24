@@ -70,6 +70,7 @@ import com.example.ui.components.LuxuryTitleSection
 import com.example.ui.components.LuxuryTopHeader
 import com.example.ui.components.SalesmanCard
 import com.example.ui.components.SummaryCard
+import com.example.ui.dialogs.AddSalesmanDialog
 import com.example.ui.dialogs.EditCashRowDialog
 import com.example.ui.dialogs.EditKharchaDialog
 import com.example.ui.dialogs.EditSalesmanDialog
@@ -106,10 +107,12 @@ class MainActivity : ComponentActivity() {
 fun HisaabKitaabApp(viewModel: LedgerViewModel = viewModel()) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val historyLedgers by viewModel.historyLedgers.collectAsStateWithLifecycle()
+    val salesmen by viewModel.salesmen.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showEditSalesman by remember { mutableStateOf(false) }
+    var showAddSalesman by remember { mutableStateOf(false) }
     var editingCashRow by remember { mutableStateOf<CashRowType?>(null) }
     var editingKharchaItem by remember { mutableStateOf<KharchaItem?>(null) }
     var showAddKharcha by remember { mutableStateOf(false) }
@@ -183,7 +186,12 @@ fun HisaabKitaabApp(viewModel: LedgerViewModel = viewModel()) {
                         salesmanName = ledger.salesmanName,
                         joinTime = ledger.joinTime,
                         displayDate = ledger.displayDate,
-                        onEditClick = { showEditSalesman = true }
+                        salesmen = salesmen,
+                        onEditClick = { showEditSalesman = true },
+                        onDateClick = { showDateSwitcher = true },
+                        onAddSalesmanClick = { showAddSalesman = true },
+                        onSelectSalesman = { name -> viewModel.selectSalesman(name) },
+                        onDeleteSalesman = { name -> viewModel.deleteSalesman(name) }
                     )
 
                     Spacer(modifier = Modifier.height(10.dp))
@@ -284,11 +292,23 @@ fun HisaabKitaabApp(viewModel: LedgerViewModel = viewModel()) {
         )
     }
 
+    if (showAddSalesman) {
+        AddSalesmanDialog(
+            onDismiss = { showAddSalesman = false },
+            onSave = { name ->
+                viewModel.addSalesman(name)
+                showAddSalesman = false
+            }
+        )
+    }
+
     if (showEditSalesman) {
         EditSalesmanDialog(
             initialName = ledger.salesmanName,
             initialJoinTime = ledger.joinTime,
             initialDateKey = ledger.dateKey,
+            salesmen = salesmen,
+            onDeleteSalesman = { name -> viewModel.deleteSalesman(name) },
             onDismiss = { showEditSalesman = false },
             onSave = { name, joinTime, newDateKey ->
                 viewModel.updateSalesmanDetails(name, joinTime, newDateKey)
@@ -377,7 +397,7 @@ fun HisaabKitaabApp(viewModel: LedgerViewModel = viewModel()) {
                             val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
                                 timeZone = TimeZone.getTimeZone("UTC")
                             }
-                            viewModel.loadLedgerForDate(sdf.format(Date(millis)))
+                            viewModel.selectCustomDate(sdf.format(Date(millis)))
                         }
                         showDateSwitcher = false
                     }

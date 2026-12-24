@@ -9,12 +9,15 @@
     <string name="subtitle_ledger">DAILY SALES &amp; EXPENSE LEDGER</string>
     <string name="label_salesman">Salesman</string>
     <string name="default_salesman_name">Salesman Name</string>
+    <string name="btn_add_salesman">Add Salesman</string>
+    <string name="cd_delete_salesman">Delete salesman</string>
     <string name="label_join_time">Join Time</string>
     <string name="label_date">Date</string>
     <string name="btn_edit">Edit</string>
     <string name="title_cash_count">Cash Count</string>
     <string name="title_aaj_ka">Aaj Ka</string>
     <string name="title_kharcha">Kharcha</string>
+    <string name="label_kharcha_tamil">( செலவு )</string>
     <string name="label_coin">Coin</string>
     <string name="label_other">Other</string>
     <string name="label_total">Total</string>

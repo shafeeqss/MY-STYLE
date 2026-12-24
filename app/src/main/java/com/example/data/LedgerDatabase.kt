@@ -5,9 +5,14 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 
-@Database(entities = [DailyLedgerEntity::class], version = 4, exportSchema = false)
+@Database(
+    entities = [DailyLedgerEntity::class, SalesmanEntity::class],
+    version = 5,
+    exportSchema = false
+)
 abstract class LedgerDatabase : RoomDatabase() {
     abstract fun ledgerDao(): LedgerDao
+    abstract fun salesmanDao(): SalesmanDao
 
     companion object {
         @Volatile

@@ -35,3 +35,18 @@ interface LedgerDao {
     @Query("DELETE FROM daily_ledgers WHERE dateKey = :dateKey")
     suspend fun deleteLedger(dateKey: String)
 }
+
+@Dao
+interface SalesmanDao {
+    @Query("SELECT * FROM salesmen ORDER BY createdAt ASC")
+    fun observeAllSalesmen(): Flow<List<SalesmanEntity>>
+
+    @Query("SELECT COUNT(*) FROM salesmen")
+    suspend fun getSalesmanCount(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSalesman(salesman: SalesmanEntity)
+
+    @Query("DELETE FROM salesmen WHERE name = :name")
+    suspend fun deleteSalesman(name: String)
+}

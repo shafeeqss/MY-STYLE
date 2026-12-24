@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Balance
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Coffee
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
@@ -78,6 +81,7 @@ import com.example.R
 import com.example.data.DailyLedger
 import com.example.data.KharchaIconType
 import com.example.data.KharchaItem
+import com.example.data.SalesmanEntity
 import com.example.ui.CashRowType
 import com.example.ui.theme.AmberBalance
 import com.example.ui.theme.BrandRed
@@ -385,16 +389,22 @@ fun SalesmanCard(
     salesmanName: String,
     joinTime: String,
     displayDate: String,
-    onEditClick: () -> Unit
+    salesmen: List<SalesmanEntity>,
+    onEditClick: () -> Unit,
+    onDateClick: () -> Unit,
+    onAddSalesmanClick: () -> Unit,
+    onSelectSalesman: (String) -> Unit,
+    onDeleteSalesman: (String) -> Unit
 ) {
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(CardBackgroundBrush)
             .border(1.dp, GoldFrameBrush, RoundedCornerShape(16.dp))
-            .padding(horizontal = 12.dp, vertical = 12.dp)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -466,11 +476,19 @@ fun SalesmanCard(
                         )
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .minimumInteractiveComponentSize()
+                        .clickable(onClick = onDateClick)
+                        .padding(vertical = 2.dp, horizontal = 2.dp)
+                        .testTag("salesman_date_button"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Icon(
                         imageVector = Icons.Default.CalendarMonth,
-                        contentDescription = null,
-                        tint = GoldRich,
+                        contentDescription = "Select Custom Date",
+                        tint = GoldBright,
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(5.dp))
@@ -485,7 +503,7 @@ fun SalesmanCard(
                             text = displayDate,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = TextWhite,
+                            color = GoldBright,
                             lineHeight = 13.sp,
                             maxLines = 1
                         )
@@ -519,6 +537,94 @@ fun SalesmanCard(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.5.sp
                     )
+                }
+            }
+        }
+
+        HorizontalDivider(color = GoldDim.copy(alpha = 0.35f), thickness = 0.7.dp)
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Surface(
+                onClick = onAddSalesmanClick,
+                shape = RoundedCornerShape(12.dp),
+                color = GoldBadgeBg,
+                border = BorderStroke(1.dp, GoldBright),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("add_salesman_button")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = null,
+                        tint = GoldBright,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.btn_add_salesman),
+                        color = GoldBright,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            salesmen.forEach { salesman ->
+                val isSelected = salesmanName.equals(salesman.name, ignoreCase = true)
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isSelected) GoldBright.copy(alpha = 0.18f) else ObsidianBlack.copy(alpha = 0.65f))
+                        .border(
+                            1.dp,
+                            if (isSelected) GoldBright else GoldBorderSubtle.copy(alpha = 0.65f),
+                            RoundedCornerShape(12.dp)
+                        ),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable { onSelectSalesman(salesman.name) }
+                            .padding(start = 10.dp, end = 4.dp, top = 7.dp, bottom = 7.dp)
+                            .testTag("salesman_chip_${salesman.name}"),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Text(
+                            text = salesman.name,
+                            color = if (isSelected) GoldBright else TextWhite,
+                            fontSize = 11.5.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .clickable { onDeleteSalesman(salesman.name) }
+                            .padding(horizontal = 6.dp, vertical = 6.dp)
+                            .testTag("delete_salesman_${salesman.name}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = stringResource(R.string.cd_delete_salesman),
+                            tint = CrimsonSoft,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
                 }
             }
         }
@@ -724,7 +830,9 @@ fun AajKaKharchaCard(
         Column {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(bottom = 8.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
             ) {
                 Box(
                     modifier = Modifier
@@ -741,25 +849,34 @@ fun AajKaKharchaCard(
                         modifier = Modifier.size(15.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                Column {
+                Spacer(modifier = Modifier.width(6.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.title_aaj_ka),
                         fontFamily = LuxurySerifFont,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp,
-                        lineHeight = 15.sp,
-                        color = TextWhite
+                        fontSize = 13.sp,
+                        lineHeight = 14.sp,
+                        color = TextWhite,
+                        maxLines = 1
                     )
                     Text(
                         text = stringResource(R.string.title_kharcha),
                         fontFamily = LuxurySerifFont,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp,
-                        lineHeight = 16.sp,
-                        color = GoldBright
+                        fontSize = 14.sp,
+                        lineHeight = 15.sp,
+                        color = GoldBright,
+                        maxLines = 1
                     )
                 }
+                Text(
+                    text = stringResource(R.string.label_kharcha_tamil),
+                    color = GoldRich,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1
+                )
             }
 
             if (ledger.kharchaItems.isEmpty()) {

@@ -13,6 +13,7 @@ import java.io.File
 class LedgerRepository(
     private val context: Context,
     private val dao: LedgerDao,
+    private val salesmanDao: SalesmanDao,
     private val firestoreDataSource: FirestoreLedgerDataSource
 ) {
 
@@ -24,6 +25,50 @@ class LedgerRepository(
 
     fun observeRemoteLedgers(): Flow<List<DailyLedger>> =
         firestoreDataSource.observeAllLedgers()
+
+    fun observeAllSalesmen(): Flow<List<SalesmanEntity>> =
+        salesmanDao.observeAllSalesmen()
+
+    fun observeRemoteSalesmen(): Flow<List<SalesmanEntity>> =
+        firestoreDataSource.observeSalesmen()
+
+    suspend fun addSalesman(name: String): SalesmanEntity? {
+        val clean = name.trim()
+        if (clean.isEmpty()) return null
+        val entity = SalesmanEntity(name = clean, createdAt = System.currentTimeMillis())
+        salesmanDao.upsertSalesman(entity)
+        firestoreDataSource.saveSalesman(entity)
+        return entity
+    }
+
+    suspend fun deleteSalesman(name: String) {
+        salesmanDao.deleteSalesman(name)
+        firestoreDataSource.deleteSalesman(name)
+    }
+
+    suspend fun mergeRemoteSalesmen(remoteList: List<SalesmanEntity>) {
+        for (salesman in remoteList) {
+            salesmanDao.upsertSalesman(salesman)
+        }
+    }
+
+    suspend fun findExistingLedger(dateKey: String): DailyLedger? {
+        val existingLocal = dao.getLedgerByDate(dateKey)
+        val remote = firestoreDataSource.getLedgerByDate(dateKey)
+        if (remote != null && (existingLocal == null || remote.updatedAt > existingLocal.updatedAt)) {
+            val snapshotPath = resolveSnapshotFromBase64OrRender(remote, existingLocal?.snapshotPath.orEmpty())
+            val synced = remote.copy(snapshotPath = snapshotPath)
+            dao.upsertLedger(
+                synced.toEntity(
+                    overrideSnapshotPath = snapshotPath,
+                    overrideImageBase64 = remote.imageBase64,
+                    pendingSync = false
+                )
+            )
+            return synced
+        }
+        return existingLocal?.toDomain()
+    }
 
     suspend fun getOrCreateLedger(dateKey: String): Pair<DailyLedger, Boolean> {
         val existingLocal = dao.getLedgerByDate(dateKey)

@@ -10,6 +10,7 @@ import com.example.data.KharchaIconType
 import com.example.data.KharchaItem
 import com.example.data.LedgerDatabase
 import com.example.data.LedgerRepository
+import com.example.data.SalesmanEntity
 import com.example.export.LedgerImageExporter
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,9 +47,12 @@ data class LedgerUiState(
 
 class LedgerViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val database = LedgerDatabase.getInstance(application)
+
     private val repository = LedgerRepository(
         context = application,
-        dao = LedgerDatabase.getInstance(application).ledgerDao(),
+        dao = database.ledgerDao(),
+        salesmanDao = database.salesmanDao(),
         firestoreDataSource = FirestoreLedgerDataSource(application)
     )
 
@@ -62,12 +66,30 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
             initialValue = emptyList()
         )
 
+    val salesmen: StateFlow<List<SalesmanEntity>> = repository.observeAllSalesmen()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
     private var saveJob: Job? = null
 
     init {
         loadLedgerForDate(DailyLedger.todayKey())
         observeRemoteChanges()
+        observeRemoteSalesmen()
         syncPendingNow()
+    }
+
+    private fun observeRemoteSalesmen() {
+        viewModelScope.launch {
+            repository.observeRemoteSalesmen()
+                .catch { /* Keep local salesmen working offline */ }
+                .collect { remoteList ->
+                    repository.mergeRemoteSalesmen(remoteList)
+                }
+        }
     }
 
     private fun observeRemoteChanges() {
@@ -125,6 +147,52 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(isSummaryVisible = !it.isSummaryVisible) }
     }
 
+    fun addSalesman(name: String) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            repository.addSalesman(clean)
+            val current = _uiState.value.currentLedger
+            persistImmediately(current.copy(salesmanName = clean))
+            showMessage("Added salesman: $clean")
+        }
+    }
+
+    fun selectSalesman(name: String) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        val current = _uiState.value.currentLedger
+        if (current.salesmanName != clean) {
+            persistImmediately(current.copy(salesmanName = clean))
+        }
+    }
+
+    fun deleteSalesman(name: String) {
+        viewModelScope.launch {
+            repository.deleteSalesman(name)
+            showMessage("Removed salesman: $name")
+        }
+    }
+
+    fun selectCustomDate(newDateKey: String) {
+        val current = _uiState.value.currentLedger
+        if (newDateKey == current.dateKey) return
+        viewModelScope.launch {
+            val existing = repository.findExistingLedger(newDateKey)
+            val target = if (existing != null) {
+                existing
+            } else {
+                current.copy(
+                    dateKey = newDateKey,
+                    displayDate = DailyLedger.formatDisplayDate(newDateKey),
+                    snapshotPath = "",
+                    imageBase64 = ""
+                )
+            }
+            persistImmediately(target)
+        }
+    }
+
     fun updateSalesmanDetails(
         salesmanName: String,
         joinTime: String,
@@ -136,8 +204,13 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
 
         if (newDateKey != current.dateKey) {
             viewModelScope.launch {
-                val (loaded, _) = repository.getOrCreateLedger(newDateKey)
-                val target = loaded.copy(
+                val existing = repository.findExistingLedger(newDateKey)
+                val base = existing ?: current.copy(
+                    dateKey = newDateKey,
+                    snapshotPath = "",
+                    imageBase64 = ""
+                )
+                val target = base.copy(
                     salesmanName = cleanName,
                     joinTime = cleanTime,
                     displayDate = DailyLedger.formatDisplayDate(newDateKey)
@@ -220,7 +293,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
             val context = getApplication<Application>()
             runCatching {
                 val uri = LedgerImageExporter.createShareUri(context, ledger)
-                LedgerImageExporter.launchShareIntent(context, uri, ledger)
+                LedgerImageExporter.launchShareIntent(context, uri)
             }.onFailure {
                 showMessage("Could not share image. Please try again.")
             }

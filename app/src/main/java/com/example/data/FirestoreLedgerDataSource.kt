@@ -161,6 +161,46 @@ class FirestoreLedgerDataSource(context: Context) {
         )
     }
 
+    private val salesmenRef
+        get() = firestore.collection(SALESMEN_COLLECTION)
+
+    fun observeSalesmen(): Flow<List<SalesmanEntity>> = callbackFlow {
+        val registration = salesmenRef
+            .orderBy("createdAt", Query.Direction.ASCENDING)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Log.w(TAG, "Firestore salesmen listener error: ${error.message}")
+                    return@addSnapshotListener
+                }
+                if (snapshot != null) {
+                    val items = snapshot.documents.mapNotNull { doc ->
+                        val name = (doc.getString("name") ?: doc.id).trim()
+                        if (name.isEmpty()) return@mapNotNull null
+                        SalesmanEntity(
+                            name = name,
+                            createdAt = (doc.getLong("createdAt")) ?: System.currentTimeMillis()
+                        )
+                    }
+                    trySend(items)
+                }
+            }
+        awaitClose { registration.remove() }
+    }
+
+    suspend fun saveSalesman(salesman: SalesmanEntity): Result<Unit> = runCatching {
+        val payload = mapOf(
+            "name" to salesman.name,
+            "createdAt" to salesman.createdAt
+        )
+        salesmenRef.document(salesman.name).set(payload, SetOptions.merge()).awaitTask()
+        Unit
+    }
+
+    suspend fun deleteSalesman(name: String): Result<Unit> = runCatching {
+        salesmenRef.document(name).delete().awaitTask()
+        Unit
+    }
+
     private suspend fun <T> Task<T>.awaitTask(): T = suspendCancellableCoroutine { cont ->
         addOnSuccessListener { result ->
             if (cont.isActive) cont.resume(result)
@@ -177,5 +217,6 @@ class FirestoreLedgerDataSource(context: Context) {
         private const val TAG = "FirestoreLedgerDS"
         private const val APP_NAME = "MyStyleHisaabApp"
         private const val COLLECTION_NAME = "hisaab_ledgers"
+        private const val SALESMEN_COLLECTION = "salesmen"
     }
 }
